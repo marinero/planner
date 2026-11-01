@@ -1,0 +1,30 @@
+import { rejectUnlessEditor } from "@/lib/access";
+import { createTask, listTaskOutline } from "@/lib/queries";
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const dynamic = "force-dynamic";
+
+export async function GET(_request: Request, context: { params: Promise<{ projectId: string }> }) {
+  const { projectId } = await context.params;
+  if (!UUID.test(projectId)) return Response.json({ error: "Проект" }, { status: 400 });
+  return Response.json(await listTaskOutline(projectId), { headers: { "Cache-Control": "no-store" } });
+}
+
+export async function POST(request: Request, context: { params: Promise<{ projectId: string }> }) {
+  const denied = await rejectUnlessEditor();
+  if (denied) return denied;
+  const { projectId } = await context.params;
+  const body = (await request.json()) as { parentId?: string | null; kind?: string };
+  const kind = body.kind === "milestone" ? "milestone" : body.kind === "task" ? "task" : null;
+  if (!kind) return Response.json({ error: "Тип" }, { status: 400 });
+  const parentId = body.parentId || null;
+  const task = await createTask({
+    projectId,
+    parentId,
+    kind,
+    name: kind === "milestone" ? "Новая веха" : "Новая задача",
+  });
+  if (!task) return Response.json({ error: "Родитель" }, { status: 400 });
+  return Response.json(task);
+}

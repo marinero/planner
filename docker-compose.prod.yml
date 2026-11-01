@@ -1,0 +1,16 @@
+services:
+  planner:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: planner_nextjs
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    networks:
+      - marinero
+
+networks:
+  marinero:
+    external: true
+    name: marinero_default

@@ -1,0 +1,188 @@
+@import "tailwindcss";
+
+html,
+body {
+  height: 100%;
+}
+
+body {
+  margin: 0;
+  background: #f4f5f7;
+  color: #1c1917;
+  font-family: "Segoe UI", "Helvetica Neue", sans-serif;
+}
+
+button:not(:disabled),
+[role="button"],
+label {
+  cursor: pointer;
+}
+
+.markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 14px;
+}
+
+.markdown th,
+.markdown td {
+  border: 1px solid #d6d3d1;
+  padding: 6px 8px;
+  vertical-align: top;
+  text-align: left;
+}
+
+.markdown th {
+  background: #d9f5d0;
+  font-weight: 600;
+}
+
+.markdown a {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.doc-editor p,
+.doc-editor h1,
+.doc-editor h2,
+.doc-editor h3,
+.doc-editor li,
+.doc-editor blockquote,
+.doc-editor td,
+.doc-editor th {
+  border-radius: 4px;
+}
+
+.doc-editor p:hover,
+.doc-editor h1:hover,
+.doc-editor h2:hover,
+.doc-editor h3:hover,
+.doc-editor li:hover,
+.doc-editor blockquote:hover,
+.doc-editor td:hover,
+.doc-editor th:hover {
+  box-shadow: inset 0 0 0 1px #93c5fd;
+  cursor: text;
+}
+
+.doc-editor .selectedCell {
+  background: #eff6ff;
+  box-shadow: inset 0 0 0 2px #2563eb;
+}
+
+.doc-editor img {
+  display: inline-block;
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+  vertical-align: middle;
+}
+.doc-editor td img,
+.doc-editor th img {
+  max-height: 180px;
+  width: auto;
+}
+.doc-editor a {
+  color: #1d4ed8;
+  text-decoration: underline;
+}
+
+.doc-editor table {
+  width: 100%;
+  border-collapse: collapse;
+  margin: 1rem 0;
+  font-size: 14px;
+}
+
+.doc-editor th,
+.doc-editor td {
+  border: 1px solid #d6d3d1;
+  padding: 6px 8px;
+  vertical-align: top;
+  min-width: 4rem;
+  position: relative;
+}
+
+.doc-editor th {
+  background: #d9f5d0;
+  font-weight: 600;
+  text-align: left;
+}
+.doc-editor th:has(img) {
+  background: transparent;
+  font-weight: normal;
+}
+
+.doc-editor h1 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.6rem;
+  font-weight: 650;
+}
+
+.doc-editor h2 {
+  margin: 1.1rem 0 0.4rem;
+  font-size: 1.25rem;
+  font-weight: 650;
+}
+
+.doc-editor h3 {
+  margin: 0.9rem 0 0.35rem;
+  font-size: 1.05rem;
+  font-weight: 650;
+}
+
+.doc-editor p {
+  margin: 0.45rem 0;
+  line-height: 1.5;
+}
+
+.doc-editor blockquote {
+  margin: 0.75rem 0;
+  border-left: 3px solid #d6d3d1;
+  padding-left: 0.75rem;
+  color: #57534e;
+}
+
+.doc-editor ul[data-type="taskList"] {
+  list-style: none;
+  padding-left: 0;
+}
+
+.doc-editor ul[data-type="taskList"] li {
+  display: flex;
+  gap: 0.5rem;
+  align-items: flex-start;
+}
+
+.doc-editor p.is-empty:first-child::before {
+  color: #a8a29e;
+  content: attr(data-placeholder);
+  float: left;
+  height: 0;
+  pointer-events: none;
+}
+
+.doc-editor .place-card:hover {
+  box-shadow: inset 0 0 0 1px #93c5fd;
+}
+
+.doc-editor .column-resize-handle {
+  background: #2563eb;
+  width: 2px;
+  position: absolute;
+  right: -1px;
+  top: 0;
+  bottom: 0;
+  pointer-events: none;
+}
+
+.markdown h2 {
+  margin: 1.25rem 0 0.5rem;
+  font-size: 1.15rem;
+}
+
+.markdown p {
+  margin: 0.5rem 0;
+  line-height: 1.5;
+}

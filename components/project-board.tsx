@@ -1,0 +1,369 @@
+"use client";
+
+import { useEffect, useMemo, useRef, useState } from "react";
+import { AddTaskButton } from "@/components/add-task-control";
+import { ColumnMenu } from "@/components/column-menu";
+import { GanttChart } from "@/components/gantt-chart";
+import { MonthCalendar } from "@/components/month-calendar";
+import { SelectionBar } from "@/components/selection-bar";
+import { TaskSheet } from "@/components/task-sheet";
+import { useCollapsedNodes } from "@/components/use-collapsed-nodes";
+import { useStoredNumber } from "@/components/use-stored-number";
+import { clampNameWidth, NAME_WIDTH_DEFAULT } from "@/lib/column-width";
+import { applyPlacement, collectDescendants, rootsInOrder } from "@/lib/placement";
+import { statusPaint } from "@/lib/status";
+import type { Dependency, DirectoryUser, NavSpace, NavTeam, ScheduleUpdate, TaskRecord } from "@/lib/types";
+
+type View = "gantt" | "calendar" | "list";
+
+export function ProjectBoard({
+  projectId,
+  tasks,
+  dependencies,
+  initialColumns,
+  storageUser,
+  canEdit = false,
+  nav = [],
+  users = [],
+  teams = [],
+}: {
+  projectId: string;
+  tasks: TaskRecord[];
+  dependencies: Dependency[];
+  initialColumns: Record<"gantt" | "list", string[]>;
+  storageUser?: string;
+  canEdit?: boolean;
+  nav?: NavSpace[];
+  users?: DirectoryUser[];
+  teams?: NavTeam[];
+}) {
+  const [view, setView] = useState<View>("gantt");
+  const [collapsed, setCollapsed] = useCollapsedNodes(`planner-tree:${storageUser || "local"}:${projectId}`);
+  const [storedNameWidth, setStoredNameWidth] = useStoredNumber(`planner-name-width:${storageUser || "local"}:${projectId}`, NAME_WIDTH_DEFAULT);
+  const nameWidth = clampNameWidth(storedNameWidth);
+  const [items, setItems] = useState(tasks);
+  const [columns, setColumns] = useState(initialColumns);
+  const [columnsOpen, setColumnsOpen] = useState(false);
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const anchor = useRef<string | null>(null);
+  const [error, setError] = useState("");
+  const appliedStructure = useRef<string | null>(null);
+
+  useEffect(() => {
+    const next = structureStamp(tasks);
+    if (appliedStructure.current === next) return;
+    appliedStructure.current = next;
+    setItems(tasks);
+  }, [tasks]);
+
+  useEffect(() => {
+    function onKey(event: KeyboardEvent) {
+      if (event.key === "Escape") setSelected(new Set());
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
+
+  const catalog = useMemo(() => {
+    const keys = ["name", "start", "end", "status", "priority", "tags", "assignees", "estimate"];
+    const custom = new Set<string>();
+    for (const task of items) {
+      for (const key of Object.keys(task.customFields)) custom.add(`cf:${key}`);
+    }
+    return [...keys, ...custom];
+  }, [items]);
+
+  const activeColumns = view === "calendar" ? [] : columns[view];
+
+  async function onSchedule(updates: ScheduleUpdate[]) {
+    if (!canEdit) return;
+    const previous = items;
+    setItems((current) =>
+      current.map((task) => {
+        const update = updates.find((item) => item.id === task.id);
+        return update ? { ...task, startDate: update.startDate, endDate: update.endDate } : task;
+      }),
+    );
+    const response = await fetch(`/api/projects/${projectId}/schedule`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ updates }),
+    });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось сохранить даты");
+    } else {
+      setError("");
+    }
+  }
+
+  async function saveColumnList(next: string[]) {
+    if (!canEdit || view === "calendar") return;
+    setColumns({ ...columns, [view]: next });
+    const response = await fetch(`/api/projects/${projectId}/columns`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ view, columns: next }),
+    });
+    if (!response.ok) setError("Не удалось сохранить колонки");
+    else setError("");
+  }
+
+  async function createItem(parentId: string | null, kind: "task" | "milestone") {
+    if (!canEdit) return;
+    const response = await fetch(`/api/projects/${projectId}/tasks`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ parentId, kind }),
+    });
+    if (!response.ok) {
+      setError("Не удалось создать");
+      return;
+    }
+    const created = (await response.json()) as TaskRecord;
+    setItems((current) => [...current, created]);
+    if (parentId) {
+      setCollapsed((current) => {
+        const next = new Set(current);
+        next.delete(parentId);
+        return next;
+      });
+    }
+    setError("");
+  }
+
+  async function onStatus(id: string, status: string) {
+    if (!canEdit) return;
+    const paint = statusPaint(status);
+    const previous = items;
+    setItems((current) => current.map((task) => (task.id === id ? { ...task, status: paint.status, statusColor: paint.color } : task)));
+    const response = await fetch(`/api/tasks/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: paint.status }),
+    });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось сохранить статус");
+    } else {
+      setError("");
+    }
+  }
+
+  function onSelect(id: string, shift: boolean, visibleIds: string[]) {
+    setSelected((current) => {
+      const next = new Set(current);
+      if (shift && anchor.current) {
+        const from = visibleIds.indexOf(anchor.current);
+        const to = visibleIds.indexOf(id);
+        if (from >= 0 && to >= 0) {
+          const [start, end] = from < to ? [from, to] : [to, from];
+          for (let index = start; index <= end; index += 1) next.add(visibleIds[index]);
+          return next;
+        }
+      }
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+    anchor.current = id;
+  }
+
+  async function postBulk(body: unknown) {
+    return fetch(`/api/projects/${projectId}/bulk`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+  }
+
+  async function onPlace(ids: string[], parentId: string | null, beforeId: string | null) {
+    if (!canEdit || ids.length === 0) return;
+    const previous = items;
+    setItems(applyPlacement(items, ids, parentId, beforeId));
+    const response = await postBulk({ action: "place", ids, parentId, beforeId });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось переместить");
+      return;
+    }
+    setError("");
+    await adoptOrder();
+  }
+
+  async function adoptOrder() {
+    const response = await fetch(`/api/projects/${projectId}/tasks`, { cache: "no-store" });
+    if (!response.ok) return;
+    const outline = (await response.json()) as { id: string; parentId: string | null; sortOrder: number }[];
+    if (!Array.isArray(outline)) return;
+    const byId = new Map(outline.map((task) => [task.id, task]));
+    setItems((current) =>
+      current.flatMap((task) => {
+        const next = byId.get(task.id);
+        if (!next) return [];
+        const sortOrder = Number(next.sortOrder);
+        if (next.parentId === task.parentId && sortOrder === task.sortOrder) return [task];
+        return [{ ...task, parentId: next.parentId, sortOrder }];
+      }),
+    );
+  }
+
+  async function onBulkStatus(status: string) {
+    if (!canEdit || selected.size === 0) return;
+    const ids = [...selected];
+    const paint = statusPaint(status);
+    const touched = collectDescendants(items, ids);
+    const previous = items;
+    setItems((current) => current.map((task) => (touched.has(task.id) ? { ...task, status: paint.status, statusColor: paint.color } : task)));
+    const response = await postBulk({ action: "status", ids, status });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось сохранить статус");
+    } else {
+      setError("");
+    }
+  }
+
+  async function onBulkAssignee(assignee: { kind: "user" | "team"; id: string } | null) {
+    if (!canEdit || selected.size === 0) return;
+    const ids = [...selected];
+    const name = assignee == null ? null : assignee.kind === "user" ? users.find((user) => user.id === assignee.id)?.name : teams.find((team) => team.id === assignee.id)?.name;
+    const previous = items;
+    setItems((current) => current.map((task) => (ids.includes(task.id) ? { ...task, assignees: name ? [{ name }] : [] } : task)));
+    const response = await postBulk({ action: "assignee", ids, assignee });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось сохранить исполнителя");
+    } else {
+      setError("");
+    }
+  }
+
+  async function onBulkMove(targetProjectId: string, parentId: string | null) {
+    if (!canEdit || selected.size === 0) return;
+    const ids = rootsInOrder(items, selected);
+    const previous = items;
+    const previousSelected = selected;
+    if (targetProjectId === projectId) setItems(applyPlacement(items, ids, parentId, null));
+    else {
+      const gone = collectDescendants(items, ids);
+      setItems((current) => current.filter((task) => !gone.has(task.id)));
+    }
+    setSelected(new Set());
+    const response = await postBulk({ action: "move", ids, targetProjectId, parentId });
+    if (!response.ok) {
+      setItems(previous);
+      setSelected(previousSelected);
+      setError("Не удалось переместить");
+      return;
+    }
+    setError("");
+    await adoptOrder();
+  }
+
+  async function onBulkDelete() {
+    if (!canEdit || selected.size === 0) return;
+    if (!window.confirm("Удалить выбранные задачи? Вложенные тоже будут удалены.")) return;
+    const ids = [...selected];
+    const gone = collectDescendants(items, ids);
+    const previous = items;
+    setItems((current) => current.filter((task) => !gone.has(task.id)));
+    setSelected(new Set());
+    const response = await postBulk({ action: "delete", ids });
+    if (!response.ok) {
+      setItems(previous);
+      setSelected(new Set(ids));
+      setError("Не удалось удалить");
+    } else {
+      setError("");
+    }
+  }
+
+  const gridProps = {
+    tasks: items,
+    collapsed,
+    setCollapsed,
+    onSchedule,
+    onAdd: (parentId: string, kind: "task" | "milestone") => void createItem(parentId, kind),
+    onStatus,
+    canEdit,
+    nameWidth,
+    onNameWidth: (width: number) => setStoredNameWidth(clampNameWidth(width)),
+    selected,
+    onSelect,
+    onPlace: (ids: string[], parentId: string | null, beforeId: string | null) => void onPlace(ids, parentId, beforeId),
+  };
+
+  return (
+    <div className="relative flex h-full flex-col">
+      <div className="flex items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
+        {canEdit ? <AddTaskButton onCreate={(kind) => void createItem(null, kind)} /> : null}
+        {(
+          [
+            ["gantt", "Гант"],
+            ["calendar", "Календарь"],
+            ["list", "Лист"],
+          ] as const
+        ).map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            onClick={() => setView(id)}
+            className={`rounded-md px-3 py-1 text-sm ${view === id ? "bg-stone-900 text-white" : "text-stone-700 hover:bg-stone-100"}`}
+          >
+            {label}
+          </button>
+        ))}
+        {canEdit && view !== "calendar" ? (
+          <div className="relative ml-auto">
+            <button
+              type="button"
+              onClick={() => setColumnsOpen((open) => !open)}
+              className="rounded-md border border-stone-300 px-2 py-1 text-sm"
+            >
+              Колонки
+            </button>
+            <ColumnMenu
+              open={columnsOpen}
+              columns={activeColumns}
+              catalog={catalog}
+              onClose={() => setColumnsOpen(false)}
+              onChange={(next) => void saveColumnList(next)}
+            />
+          </div>
+        ) : null}
+      </div>
+      {error ? <div className="bg-red-50 px-3 py-1 text-sm text-red-700">{error}</div> : null}
+      <div className="min-h-0 flex-1">
+        {view === "gantt" ? (
+          <GanttChart {...gridProps} dependencies={dependencies} columns={columns.gantt} />
+        ) : null}
+        {view === "calendar" ? <MonthCalendar tasks={items} /> : null}
+        {view === "list" ? <TaskSheet {...gridProps} columns={columns.list} /> : null}
+      </div>
+      {canEdit && selected.size > 0 && view !== "calendar" ? (
+        <SelectionBar
+          count={selected.size}
+          tasks={items}
+          selected={selected}
+          users={users}
+          teams={teams}
+          nav={nav}
+          projectId={projectId}
+          onClear={() => setSelected(new Set())}
+          onStatus={(status) => void onBulkStatus(status)}
+          onAssignee={(assignee) => void onBulkAssignee(assignee)}
+          onMove={(targetProjectId, parentId) => void onBulkMove(targetProjectId, parentId)}
+          onDelete={() => void onBulkDelete()}
+        />
+      ) : null}
+    </div>
+  );
+}
+
+function structureStamp(tasks: { id: string; parentId: string | null; sortOrder: number }[]) {
+  return tasks
+    .map((task) => `${task.id}:${task.parentId ?? ""}:${task.sortOrder}`)
+    .sort()
+    .join("|");
+}
