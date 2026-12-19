@@ -10,11 +10,13 @@ import { SelectionBar } from "@/components/selection-bar";
 import { TaskSheet } from "@/components/task-sheet";
 import { useCollapsedNodes } from "@/components/use-collapsed-nodes";
 import { useStoredNumber } from "@/components/use-stored-number";
+import { useFittedWidths } from "@/components/use-fitted-widths";
+import { useStoredWidths } from "@/components/use-stored-widths";
 import { clampNameWidth, NAME_WIDTH_DEFAULT } from "@/lib/column-width";
 import { datesForKind } from "@/lib/dates";
 import { applyPlacement, collectDescendants, rootsInOrder } from "@/lib/placement";
 import { statusPaint } from "@/lib/status";
-import type { Dependency, DirectoryUser, NavSpace, NavTeam, ScheduleUpdate, TaskRecord } from "@/lib/types";
+import { COLUMN_LABELS, type Dependency, type DirectoryUser, type NavSpace, type NavTeam, type ScheduleUpdate, type TaskRecord } from "@/lib/types";
 
 type View = "gantt" | "calendar" | "list" | "matrix";
 
@@ -43,8 +45,15 @@ export function ProjectBoard({
   const [collapsed, setCollapsed] = useCollapsedNodes(`planner-tree:${storageUser || "local"}:${projectId}`);
   const [storedNameWidth, setStoredNameWidth] = useStoredNumber(`planner-name-width:${storageUser || "local"}:${projectId}`, NAME_WIDTH_DEFAULT);
   const nameWidth = clampNameWidth(storedNameWidth);
+  const [widths, setColumnWidth] = useStoredWidths(`planner-column-widths:${storageUser || "local"}:${projectId}`, nameWidth);
   const [items, setItems] = useState(tasks);
   const [columns, setColumns] = useState(initialColumns);
+  const fitted = useFittedWidths(
+    [...new Set([...columns.gantt, ...columns.list])],
+    COLUMN_LABELS,
+    (key) => (key === "assignees" ? items.map((item) => item.assignees.map((person) => person.name).join(", ")) : []),
+    widths,
+  );
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const anchor = useRef<string | null>(null);
@@ -324,8 +333,16 @@ export function ProjectBoard({
     onStatus,
     onFlag: (id: string, field: "urgent" | "important", value: boolean) => void onFlags(id, { [field]: value }),
     canEdit,
-    nameWidth,
-    onNameWidth: (width: number) => setStoredNameWidth(clampNameWidth(width)),
+    nameWidth: widths.name ?? nameWidth,
+    widths: { ...fitted, ...widths },
+    onNameWidth: (width: number) => {
+      setStoredNameWidth(clampNameWidth(width));
+      setColumnWidth("name", width);
+    },
+    onColumnWidth: (key: string, width: number) => {
+      setColumnWidth(key, width);
+      if (key === "name") setStoredNameWidth(clampNameWidth(width));
+    },
     selected,
     onSelect,
     onPlace: (ids: string[], parentId: string | null, beforeId: string | null) => void onPlace(ids, parentId, beforeId),

@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { importantLabel, urgentLabel } from "@/lib/eisenhower";
 import { StatusPicker } from "@/components/status-picker";
 import { useRowDrag } from "@/components/use-row-drag";
-import { columnWidth } from "@/lib/column-width";
+import { columnWidth, type ColumnWidths } from "@/lib/column-width";
 import type { Marker } from "@/lib/placement";
 
 export function TaskSheet({
@@ -26,7 +26,9 @@ export function TaskSheet({
   onFlag,
   canEdit,
   nameWidth,
+  widths = {},
   onNameWidth,
+  onColumnWidth,
   selected,
   onSelect,
   onPlace,
@@ -41,12 +43,15 @@ export function TaskSheet({
   onFlag: (id: string, field: "urgent" | "important", value: boolean) => void;
   canEdit: boolean;
   nameWidth: number;
+  widths?: ColumnWidths;
   onNameWidth: (width: number) => void;
+  onColumnWidth?: (key: string, width: number) => void;
   selected: Set<string>;
   onSelect: (id: string, shift: boolean, visibleIds: string[]) => void;
   onPlace: (ids: string[], parentId: string | null, beforeId: string | null) => void;
 }) {
   const forest = useMemo(() => buildForest(tasks), [tasks]);
+  const widthOf = (key: string) => columnWidth(key, nameWidth, widths);
   const rows = flatten(forest, collapsed);
   const { marker, onGripPointerDown } = useRowDrag({ enabled: canEdit, rows, tasks, selected, onSelect, onPlace });
 
@@ -54,7 +59,7 @@ export function TaskSheet({
     <div className="h-full overflow-auto bg-white">
       <table
         className="border-collapse text-sm"
-        style={{ width: columns.reduce((sum, key) => sum + columnWidth(key, nameWidth), 0), tableLayout: "fixed" }}
+        style={{ width: columns.reduce((sum, key) => sum + widthOf(key), 0), tableLayout: "fixed" }}
       >
         <thead className="sticky top-0 z-10 bg-stone-50 text-left text-xs text-stone-500">
           <tr>
@@ -62,16 +67,16 @@ export function TaskSheet({
               <th
                 key={key}
                 className={`relative border-b border-stone-200 py-2 font-medium ${key === "name" ? "px-2 text-left" : "px-1"} ${centeredColumn(key) ? "text-center" : ""}`}
-                style={{ width: columnWidth(key, nameWidth), minWidth: columnWidth(key, nameWidth) }}
+                style={{ width: widthOf(key), minWidth: widthOf(key) }}
               >
                 {COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}
-                {key === "name" ? (
-                  <NameResizeHandle
-                    width={nameWidth}
-                    onWidth={onNameWidth}
-                    className="absolute bottom-0 right-0 top-0 z-20 w-1.5 translate-x-1/2 cursor-col-resize hover:bg-stone-400"
-                  />
-                ) : null}
+                <NameResizeHandle
+                  column={key}
+                  label={COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}
+                  width={widthOf(key)}
+                  onWidth={(width) => (onColumnWidth ? onColumnWidth(key, width) : key === "name" ? onNameWidth(width) : undefined)}
+                  className="absolute bottom-0 right-0 top-0 z-20 w-1.5 translate-x-1/2 cursor-col-resize hover:bg-stone-400"
+                />
               </th>
             ))}
           </tr>
@@ -84,8 +89,8 @@ export function TaskSheet({
                   key={key}
                   className={`py-1 ${key === "name" ? "overflow-hidden px-2" : "px-1"} ${centeredColumn(key) ? "text-center" : ""}`}
                   style={{
-                    width: columnWidth(key, nameWidth),
-                    maxWidth: columnWidth(key, nameWidth),
+                    width: widthOf(key),
+                    maxWidth: widthOf(key),
                   }}
                 >
                   {key === "name" ? (

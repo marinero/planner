@@ -6,6 +6,7 @@ import {
   isOpenTodoStatus,
   itemAssignedToUser,
   matchesAssigneeFilter,
+  matchesSpaceFilter,
   normalizeTodoColumns,
   overdueDays,
   type TodoItem,
@@ -58,6 +59,8 @@ describe("todo aggregation", () => {
     expect(isOpenTodoStatus("complete")).toBe(false);
     expect(isOpenTodoStatus("canceled")).toBe(false);
     expect(isOpenTodoStatus("cancelled")).toBe(false);
+    expect(isOpenTodoStatus("closed")).toBe(false);
+    expect(isOpenTodoStatus("Closed")).toBe(false);
   });
 
   it("treats tasks with children as groups", () => {
@@ -98,6 +101,18 @@ describe("todo assignee filter", () => {
   });
 });
 
+describe("todo space filter", () => {
+  it("includes every space by default and keeps only checked spaces", () => {
+    const finance = item({ id: "1", name: "Pay", spaceId: "s-finance", spaceName: "Finance" });
+    const health = item({ id: "2", name: "Run", spaceId: "s-health", spaceName: "Health" });
+    expect(matchesSpaceFilter(finance, null)).toBe(true);
+    expect(matchesSpaceFilter(health, ["s-finance"])).toBe(false);
+    expect(matchesSpaceFilter(finance, ["s-finance"])).toBe(true);
+    const rows = filterAndSortTodoItems([finance, health], "any", "name", me, [me], teams, today, ["s-health"]);
+    expect(rows.map((row) => row.name)).toEqual(["Run"]);
+  });
+});
+
 describe("todo sorting", () => {
   it("sorts by start date and keeps empty dates last", () => {
     const rows = filterAndSortTodoItems(
@@ -106,6 +121,7 @@ describe("todo sorting", () => {
         item({ id: "2", name: "None" }),
         item({ id: "3", name: "Soon", startDate: "2026-12-01" }),
         item({ id: "4", name: "Done", startDate: "2026-11-01", status: "completed" }),
+        item({ id: "5", name: "Closed", startDate: "2026-11-02", status: "Closed" }),
       ],
       "any",
       "start",

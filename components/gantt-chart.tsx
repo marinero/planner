@@ -12,7 +12,7 @@ import { StatusBadge } from "@/components/status-badge";
 import { importantLabel, urgentLabel } from "@/lib/eisenhower";
 import { StatusPicker } from "@/components/status-picker";
 import { useRowDrag } from "@/components/use-row-drag";
-import { columnWidth } from "@/lib/column-width";
+import { columnWidth, type ColumnWidths } from "@/lib/column-width";
 import { statusPaint } from "@/lib/status";
 import type { Marker } from "@/lib/placement";
 
@@ -35,7 +35,9 @@ export function GanttChart({
   onFlag,
   canEdit,
   nameWidth,
+  widths = {},
   onNameWidth,
+  onColumnWidth,
   selected,
   onSelect,
   onPlace,
@@ -51,12 +53,15 @@ export function GanttChart({
   onFlag: (id: string, field: "urgent" | "important", value: boolean) => void;
   canEdit: boolean;
   nameWidth: number;
+  widths?: ColumnWidths;
   onNameWidth: (width: number) => void;
+  onColumnWidth?: (key: string, width: number) => void;
   selected: Set<string>;
   onSelect: (id: string, shift: boolean, visibleIds: string[]) => void;
   onPlace: (ids: string[], parentId: string | null, beforeId: string | null) => void;
 }) {
   const forest = useMemo(() => buildForest(tasks), [tasks]);
+  const widthOf = (key: string) => columnWidth(key, nameWidth, widths);
   const [zoom, setZoom] = useState<"fit" | "month">("fit");
   const [viewport, setViewport] = useState(1100);
   const [drag, setDrag] = useState<Drag | null>(null);
@@ -92,8 +97,7 @@ export function GanttChart({
     return () => observer.disconnect();
   }, []);
 
-  const leftWidth = columns.reduce((sum, key) => sum + columnWidth(key, nameWidth), 0);
-  const nameEdge = columns.slice(0, Math.max(0, columns.indexOf("name")) + 1).reduce((sum, key) => sum + columnWidth(key, nameWidth), 0);
+  const leftWidth = columns.reduce((sum, key) => sum + widthOf(key), 0);
   const timelineViewport = Math.max(320, viewport - leftWidth);
   const dayWidth = zoom === "month" ? 16 : Math.max(2.4, timelineViewport / range.days);
   const timelineWidth = Math.max(timelineViewport, range.days * dayWidth);
@@ -205,7 +209,7 @@ export function GanttChart({
           <div className="flex" style={{ height: HEADER_H }}>
             <div className="sticky left-0 z-20 flex shrink-0 border-b border-r border-stone-200 bg-white text-xs font-medium text-stone-500" style={{ width: leftWidth }}>
               {columns.map((key) => (
-                <div key={key} className={`flex items-center overflow-hidden border-r border-stone-100 ${key === "name" ? "px-2" : "px-1"} ${centeredColumn(key) ? "justify-center text-center" : ""}`} style={{ width: columnWidth(key, nameWidth) }}>
+                <div key={key} className={`relative flex items-center overflow-hidden border-r border-stone-100 ${key === "name" ? "px-2" : "px-1"} ${centeredColumn(key) ? "justify-center text-center" : ""}`} style={{ width: widthOf(key) }}>
                   <span className="truncate">{COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}</span>
                 </div>
               ))}
@@ -220,12 +224,20 @@ export function GanttChart({
           </div>
           <div className="relative">
             <div className="pointer-events-none sticky left-0 z-30 h-0" style={{ width: leftWidth }}>
-              <NameResizeHandle
-                width={nameWidth}
-                onWidth={onNameWidth}
-                className="pointer-events-auto absolute w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-stone-400"
-                style={{ left: nameEdge, top: -HEADER_H, height: HEADER_H + rows.length * ROW_H }}
-              />
+              {columns.map((key, index) => {
+                const edge = columns.slice(0, index + 1).reduce((sum, item) => sum + widthOf(item), 0);
+                return (
+                  <NameResizeHandle
+                    key={key}
+                    column={key}
+                    label={COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}
+                    width={widthOf(key)}
+                    onWidth={(width) => (onColumnWidth ? onColumnWidth(key, width) : key === "name" ? onNameWidth(width) : undefined)}
+                    className="pointer-events-auto absolute w-1.5 -translate-x-1/2 cursor-col-resize hover:bg-stone-400"
+                    style={{ left: edge, top: -HEADER_H, height: HEADER_H + rows.length * ROW_H }}
+                  />
+                );
+              })}
             </div>
             {rows.map((row) => {
               const offset = drag?.mode === "move" && drag.ids.includes(row.id) ? drag.dx : 0;
@@ -238,7 +250,7 @@ export function GanttChart({
                       <div
                         key={key}
                         className={`flex min-w-0 items-center border-r border-stone-100 ${key === "name" ? "overflow-hidden px-2" : "overflow-visible px-1"} ${centeredColumn(key) ? "justify-center text-center" : ""}`}
-                        style={{ width: columnWidth(key, nameWidth) }}
+                        style={{ width: widthOf(key) }}
                       >
                         {key === "name" ? (
                           <TaskNameCell row={row} collapsed={collapsed.has(row.id)} onToggle={() => toggle(row.id)} onAdd={(kind) => onAdd(row.id, kind)} canEdit={canEdit} selected={selected.has(row.id)} onGripPointerDown={(event) => onGripPointerDown(event, row.id)} onToggleSelect={(event) => onSelect(row.id, event.shiftKey, rows.map((item) => item.id))} />

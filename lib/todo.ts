@@ -47,8 +47,12 @@ export type TodoItem = TaskRecord & {
 
 export type TodoPerson = Pick<DirectoryUser, "id" | "name" | "email">;
 
+export function isClosedStatus(status: string | null) {
+  return (status ?? "").trim().toLowerCase() === "closed";
+}
+
 export function isOpenTodoStatus(status: string | null) {
-  return !isCanceledStatus(status) && !isCompletedStatus(status);
+  return !isCanceledStatus(status) && !isCompletedStatus(status) && !isClosedStatus(status);
 }
 
 export function isLeafTask(taskId: string, parentIds: Iterable<string | null>) {
@@ -100,6 +104,11 @@ export function itemAssignedToUser(
   const memberTeamIds = new Set(teams.filter((team) => team.members.some((member) => member.id === user.id)).map((team) => team.id));
   if (item.assigneeTeamIds.some((teamId) => memberTeamIds.has(teamId))) return true;
   return assigneeNames(item).some((name) => namesMatch(name, user.name) || namesMatch(name, user.email));
+}
+
+export function matchesSpaceFilter(item: Pick<TodoItem, "spaceId">, selectedSpaceIds: string[] | null) {
+  if (selectedSpaceIds == null) return true;
+  return selectedSpaceIds.includes(item.spaceId);
 }
 
 export function matchesAssigneeFilter(
@@ -168,9 +177,15 @@ export function filterAndSortTodoItems(
   users: TodoPerson[],
   teams: NavTeam[],
   today: string,
+  selectedSpaceIds: string[] | null = null,
 ) {
   return items
-    .filter((item) => isOpenTodoStatus(item.status) && matchesAssigneeFilter(item, filter, currentUser, users, teams))
+    .filter(
+      (item) =>
+        isOpenTodoStatus(item.status) &&
+        matchesAssigneeFilter(item, filter, currentUser, users, teams) &&
+        matchesSpaceFilter(item, selectedSpaceIds),
+    )
     .sort((left, right) => compareTodoItems(left, right, sortKey, today));
 }
 

@@ -38,6 +38,8 @@ export function AppShell({
   const router = useRouter();
   const pathname = usePathname();
   const todoActive = pathname === "/todo";
+  const lastProjectKey = `planner-last-project:${storageUser || "local"}`;
+  const [plannerHref, setPlannerHref] = useState(currentProjectId ? `/projects/${currentProjectId}` : "/");
   const [spaces, setSpaces] = useState(nav);
   const [collapsed, setCollapsed] = useState(() => defaultCollapsed(nav, currentProjectId));
   const [hydrated, setHydrated] = useState(false);
@@ -62,6 +64,16 @@ export function AppShell({
   useEffect(() => {
     setSpaces(nav);
   }, [nav]);
+
+  useEffect(() => {
+    if (currentProjectId) {
+      sessionStorage.setItem(lastProjectKey, currentProjectId);
+      setPlannerHref(`/projects/${currentProjectId}`);
+      return;
+    }
+    const last = sessionStorage.getItem(lastProjectKey);
+    setPlannerHref(last ? `/projects/${last}` : "/");
+  }, [currentProjectId, lastProjectKey]);
 
   useEffect(() => {
     const raw = localStorage.getItem(spaceStorageKey);
@@ -509,17 +521,25 @@ export function AppShell({
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex h-10 items-center justify-between gap-4 border-b border-stone-200 bg-white px-4">
-          <div className="flex min-w-0 items-center gap-3">
+        <header className="flex h-10 items-center gap-3 border-b border-stone-200 bg-white px-4">
+          <div className="flex h-7 w-[min(32rem,calc(100%-12rem))] shrink-0 items-center rounded-md bg-stone-100 px-2" title={title}>
+            <h1 className="min-w-0 truncate text-base font-semibold">{title}</h1>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            <Link
+              href={plannerHref}
+              className={`rounded-md px-3 py-1 text-sm ${todoActive ? "text-stone-700 hover:bg-stone-100" : "bg-stone-900 text-white"}`}
+            >
+              Planner
+            </Link>
             <Link
               href="/todo"
-              className={`shrink-0 rounded-md px-3 py-1 text-sm ${todoActive ? "bg-stone-900 text-white" : "text-stone-700 hover:bg-stone-100"}`}
+              className={`rounded-md px-3 py-1 text-sm ${todoActive ? "bg-stone-900 text-white" : "text-stone-700 hover:bg-stone-100"}`}
             >
               To Do
             </Link>
-            <h1 className="truncate text-base font-semibold">{title}</h1>
           </div>
-          {user}
+          <div className="ml-auto shrink-0">{user}</div>
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
       </div>

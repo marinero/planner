@@ -27,7 +27,14 @@ export default async function TodoPage() {
 
   return (
     <AppShell nav={nav} teams={teams} users={users} title="To Do" user={<UserChip />} storageUser={account?.email} canEdit={account?.admin ?? false} signedIn={Boolean(account)}>
-      <TodoBoard items={items} users={users} teams={teams} currentUser={currentUser} storageUser={account?.email} />
+      <TodoBoard
+        items={items}
+        users={users}
+        teams={teams}
+        spaces={nav.map((space) => ({ id: space.id, name: space.name }))}
+        currentUser={currentUser}
+        storageUser={account?.email}
+      />
     </AppShell>
   );
 }
