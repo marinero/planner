@@ -1,6 +1,17 @@
 export type Assignee = { name: string };
 export type TaskAssigneeLink = { kind: "user" | "team"; id: string; name: string };
-export type DirectoryUser = { id: string; name: string; email: string; fromGoogle: boolean };
+export type DirectoryUser = {
+  id: string;
+  name: string;
+  email: string;
+  fromGoogle: boolean;
+  blocked: boolean;
+  admin: boolean;
+  createdAt?: string;
+};
+export type UserSpaceLink = { id: string; name: string; role: "owner" | "member" };
+export type UserTeamLink = { id: string; name: string };
+export type ManagedUser = DirectoryUser & { spaces: UserSpaceLink[]; teams: UserTeamLink[] };
 export type NavTeam = { id: string; name: string; members: { id: string; name: string; email: string }[] };
 export type Checklist = { name: string; items: { name: string; resolved: boolean }[] };
 export type TaskAttachment = { name: string; path: string | null };
@@ -20,6 +31,8 @@ export type TaskRecord = {
   status: string | null;
   statusColor: string | null;
   priority: string | null;
+  urgent: boolean | null;
+  important: boolean | null;
   tags: string[];
   assignees: Assignee[];
   customFields: Record<string, string>;
@@ -42,7 +55,13 @@ export type ProjectRecord = {
 };
 
 export type NavProject = { id: string; name: string };
-export type NavSpace = { id: string; name: string; projects: NavProject[] };
+export type NavSpace = {
+  id: string;
+  name: string;
+  projects: NavProject[];
+  canManage: boolean;
+  canAdminister: boolean;
+};
 
 export type ScheduleUpdate = {
   id: string;
@@ -51,12 +70,16 @@ export type ScheduleUpdate = {
 };
 
 export const COLUMN_LABELS: Record<string, string> = {
+  space: "Space",
   name: "Название",
   start: "Начало",
   end: "Конец",
   status: "Статус",
   priority: "Приоритет",
+  urgent: "Срочность",
+  important: "Важность",
   tags: "Теги",
   assignees: "Исполнители",
   estimate: "Оценка",
+  overdue: "Overdue",
 };

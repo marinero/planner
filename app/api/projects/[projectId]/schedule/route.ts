@@ -1,12 +1,12 @@
-import { rejectUnlessEditor } from "@/lib/access";
+import { rejectUnlessProject } from "@/lib/access";
 import { pool } from "@/lib/db";
 import { saveSchedule } from "@/lib/queries";
 import type { ScheduleUpdate } from "@/lib/types";
 
 export async function POST(request: Request, context: { params: Promise<{ projectId: string }> }) {
-  const denied = await rejectUnlessEditor();
-  if (denied) return denied;
   const { projectId } = await context.params;
+  const denied = await rejectUnlessProject(projectId, "manage");
+  if (denied) return denied;
   const body = (await request.json()) as { updates?: ScheduleUpdate[] };
   const updates = body.updates ?? [];
   if (updates.length === 0) return Response.json({ ok: true });

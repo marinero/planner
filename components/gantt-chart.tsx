@@ -7,7 +7,9 @@ import { daysBetween, datesAfterPick, formatRu, monthEnd, monthLabel, monthStart
 import { buildForest, descendantLeaves, flatten, type TaskNode } from "@/lib/tree";
 import { COLUMN_LABELS, type Dependency, type ScheduleUpdate, type TaskRecord } from "@/lib/types";
 import { NameResizeHandle } from "@/components/name-resize-handle";
+import { FlagSelect } from "@/components/flag-picker";
 import { StatusBadge } from "@/components/status-badge";
+import { importantLabel, urgentLabel } from "@/lib/eisenhower";
 import { StatusPicker } from "@/components/status-picker";
 import { useRowDrag } from "@/components/use-row-drag";
 import { columnWidth } from "@/lib/column-width";
@@ -30,6 +32,7 @@ export function GanttChart({
   onSchedule,
   onAdd,
   onStatus,
+  onFlag,
   canEdit,
   nameWidth,
   onNameWidth,
@@ -45,6 +48,7 @@ export function GanttChart({
   onSchedule: (updates: ScheduleUpdate[]) => void;
   onAdd: (parentId: string, kind: "task" | "milestone") => void;
   onStatus: (id: string, status: string) => void;
+  onFlag: (id: string, field: "urgent" | "important", value: boolean) => void;
   canEdit: boolean;
   nameWidth: number;
   onNameWidth: (width: number) => void;
@@ -244,6 +248,14 @@ export function GanttChart({
                           ) : (
                             <StatusBadge status={row.status} color={row.statusColor} />
                           )
+                        ) : key === "urgent" || key === "important" ? (
+                          <FlagSelect
+                            value={key === "urgent" ? row.urgent : row.important}
+                            yes={key === "urgent" ? "Срочная" : "Важная"}
+                            no={key === "urgent" ? "Не срочная" : "Не важная"}
+                            canEdit={canEdit}
+                            onChange={(value) => onFlag(row.id, key, value)}
+                          />
                         ) : key === "start" || key === "end" ? (
                           <DateValue row={row} field={key} onSchedule={onSchedule} canEdit={canEdit} />
                         ) : (
@@ -385,6 +397,8 @@ function cellText(row: TaskNode, key: string): string {
   if (key === "end") return formatRu(row.rollupEnd);
   if (key === "status") return row.status ?? "";
   if (key === "priority") return row.priority ?? "";
+  if (key === "urgent") return urgentLabel(row.urgent);
+  if (key === "important") return importantLabel(row.important);
   if (key === "tags") return row.tags.join(", ");
   if (key === "assignees") return row.assignees.map((person) => person.name).join(", ");
   if (key === "estimate") return row.timeEstimateMinutes == null ? "" : `${Math.round(row.timeEstimateMinutes / 60)} ч`;
@@ -393,7 +407,7 @@ function cellText(row: TaskNode, key: string): string {
 }
 
 function centeredColumn(key: string) {
-  return key === "start" || key === "end" || key === "status";
+  return key === "start" || key === "end" || key === "status" || key === "urgent" || key === "important";
 }
 
 function markerClass(marker: Marker | null, id: string) {

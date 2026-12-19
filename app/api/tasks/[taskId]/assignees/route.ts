@@ -1,10 +1,10 @@
-import { rejectUnlessEditor } from "@/lib/access";
+import { rejectUnlessTask } from "@/lib/access";
 import { addTaskAssignee, removeTaskAssignee } from "@/lib/queries";
 
 export async function POST(request: Request, context: { params: Promise<{ taskId: string }> }) {
-  const denied = await rejectUnlessEditor();
-  if (denied) return denied;
   const { taskId } = await context.params;
+  const denied = await rejectUnlessTask(taskId, "manage");
+  if (denied) return denied;
   const body = (await request.json()) as { kind?: string; id?: string };
   if ((body.kind !== "user" && body.kind !== "team") || !body.id) {
     return Response.json({ error: "Исполнитель" }, { status: 400 });
@@ -15,9 +15,9 @@ export async function POST(request: Request, context: { params: Promise<{ taskId
 }
 
 export async function DELETE(request: Request, context: { params: Promise<{ taskId: string }> }) {
-  const denied = await rejectUnlessEditor();
-  if (denied) return denied;
   const { taskId } = await context.params;
+  const denied = await rejectUnlessTask(taskId, "manage");
+  if (denied) return denied;
   const url = new URL(request.url);
   const kind = url.searchParams.get("kind");
   const id = url.searchParams.get("id");

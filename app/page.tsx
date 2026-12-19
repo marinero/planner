@@ -1,13 +1,16 @@
 import { redirect } from "next/navigation";
-import { getNavigation } from "@/lib/queries";
+import { AppShell } from "@/components/app-shell";
+import { UserChip } from "@/components/user-chip";
+import { currentAccount } from "@/lib/access";
+import { getNavigation, getTeams, getUsers } from "@/lib/queries";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  let projectId: string | null = null;
+  const account = await currentAccount();
+  let nav;
   try {
-    const nav = await getNavigation();
-    projectId = nav.flatMap((space) => space.projects)[0]?.id ?? null;
+    nav = await getNavigation(account);
   } catch {
     return (
       <main className="p-8">
@@ -15,8 +18,18 @@ export default async function HomePage() {
       </main>
     );
   }
-  if (!projectId) {
-    return <main className="p-8">В базе planner пока нет проектов.</main>;
-  }
-  redirect(`/projects/${projectId}`);
+  const projectId = nav.flatMap((space) => space.projects)[0]?.id ?? null;
+  if (projectId) redirect(`/projects/${projectId}`);
+  if (!account) return <main className="p-8">В базе planner пока нет проектов.</main>;
+
+  const [teams, users] = await Promise.all([getTeams(), getUsers()]);
+  return (
+    <AppShell nav={nav} teams={teams} users={users} title="Planner" user={<UserChip />} storageUser={account.email} canEdit={account.admin} signedIn>
+      <div className="flex h-full items-center justify-center px-6 text-center text-sm text-stone-500">
+        {nav.length === 0
+          ? "Создайте пространство кнопкой + в списке Spaces."
+          : "Откройте меню пространства и создайте проект."}
+      </div>
+    </AppShell>
+  );
 }

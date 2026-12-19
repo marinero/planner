@@ -10,6 +10,7 @@ CREATE TABLE users (
   name text NOT NULL,
   password_hash text,
   google_sub text,
+  blocked boolean NOT NULL DEFAULT false,
   created_at timestamptz NOT NULL DEFAULT now()
 );
 
@@ -23,6 +24,13 @@ CREATE TABLE spaces (
   sort_order int NOT NULL DEFAULT 0,
   clickup_id text,
   created_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE space_members (
+  space_id uuid NOT NULL REFERENCES spaces(id) ON DELETE CASCADE,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  PRIMARY KEY (space_id, user_id)
 );
 
 CREATE TABLE projects (
@@ -50,6 +58,8 @@ CREATE TABLE tasks (
   status text,
   status_color text,
   priority text,
+  urgent boolean,
+  important boolean,
   tags jsonb NOT NULL DEFAULT '[]'::jsonb,
   assignees jsonb NOT NULL DEFAULT '[]'::jsonb,
   custom_fields jsonb NOT NULL DEFAULT '{}'::jsonb,

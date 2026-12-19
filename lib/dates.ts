@@ -28,6 +28,18 @@ export function monthEnd(iso: string): string {
   return `${iso.slice(0, 8)}${String(last).padStart(2, "0")}`;
 }
 
+export function datesForKind(
+  kind: "task" | "milestone",
+  startDate: string | null,
+  endDate: string | null,
+): { startDate: string | null; endDate: string | null } {
+  if (kind === "milestone") {
+    const point = endDate || startDate;
+    return { startDate: point, endDate: point };
+  }
+  return { startDate: startDate || endDate, endDate: endDate || startDate };
+}
+
 export function datesAfterPick(
   row: { kind: "task" | "milestone"; startDate: string | null; endDate: string | null; children: unknown[] },
   key: "start" | "end",

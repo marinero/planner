@@ -2,6 +2,8 @@
 
 import { useEffect, useState } from "react";
 import { StatusBadge } from "@/components/status-badge";
+import { UserHover } from "@/components/user-hover";
+import { assignableUsers } from "@/lib/roles";
 import { PLAN_STATUSES, statusPaint } from "@/lib/status";
 import { collectDescendants } from "@/lib/placement";
 import type { DirectoryUser, NavSpace, NavTeam, TaskRecord } from "@/lib/types";
@@ -21,6 +23,7 @@ export function SelectionBar({
   onStatus,
   onAssignee,
   onMove,
+  onKind,
   onDelete,
 }: {
   count: number;
@@ -34,6 +37,7 @@ export function SelectionBar({
   onStatus: (status: string) => void;
   onAssignee: (assignee: { kind: "user" | "team"; id: string } | null) => void;
   onMove: (targetProjectId: string, parentId: string | null) => void;
+  onKind: (kind: "task" | "milestone") => void;
   onDelete: () => void;
 }) {
   const [menu, setMenu] = useState<Menu>(null);
@@ -109,18 +113,19 @@ export function SelectionBar({
             <button type="button" className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-stone-100" onClick={() => { setMenu(null); onAssignee(null); }}>
               Убрать
             </button>
-            {users.map((user) => (
-              <button
-                key={user.id}
-                type="button"
-                className="block w-full truncate rounded px-2 py-1 text-left text-sm hover:bg-stone-100"
-                onClick={() => {
-                  setMenu(null);
-                  onAssignee({ kind: "user", id: user.id });
-                }}
-              >
-                {user.name}
-              </button>
+            {assignableUsers(users).map((user) => (
+              <UserHover key={user.id} user={user} className="block">
+                <button
+                  type="button"
+                  className="block w-full truncate rounded px-2 py-1 text-left text-sm hover:bg-stone-100"
+                  onClick={() => {
+                    setMenu(null);
+                    onAssignee({ kind: "user", id: user.id });
+                  }}
+                >
+                  {user.name}
+                </button>
+              </UserHover>
             ))}
             {teams.length > 0 ? <div className="px-2 pb-1 pt-2 text-[11px] uppercase tracking-wide text-stone-400">Команды</div> : null}
             {teams.map((team) => (
@@ -146,7 +151,7 @@ export function SelectionBar({
         {menu === "move" ? (
           <div className="absolute bottom-full left-0 z-50 mb-2 flex max-h-80 w-[420px] overflow-hidden rounded-md border border-stone-200 bg-white text-stone-900 shadow-lg">
             <div className="w-40 shrink-0 overflow-auto border-r border-stone-200 p-1">
-              {nav.map((space) => (
+              {nav.filter((space) => space.canManage).map((space) => (
                 <div key={space.id} className="mb-1">
                   <div className="truncate px-2 py-1 text-[11px] uppercase tracking-wide text-stone-400">{space.name}</div>
                   {space.projects.map((project) => (
@@ -187,6 +192,13 @@ export function SelectionBar({
           </div>
         ) : null}
       </div>
+      <span className="mx-1 h-5 w-px bg-stone-700" />
+      <BarButton active={false} onClick={() => onKind("task")}>
+        Задача
+      </BarButton>
+      <BarButton active={false} onClick={() => onKind("milestone")}>
+        Веха
+      </BarButton>
       <span className="mx-1 h-5 w-px bg-stone-700" />
       <button type="button" onClick={onDelete} className="rounded px-2 py-1 hover:bg-stone-800" aria-label="Удалить">
         <svg viewBox="0 0 16 16" className="h-4 w-4" aria-hidden>

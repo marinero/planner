@@ -1,12 +1,12 @@
-import { rejectUnlessEditor } from "@/lib/access";
+import { rejectUnlessProject } from "@/lib/access";
 import { saveColumns } from "@/lib/queries";
 
-const ALLOWED = new Set(["name", "start", "end", "status", "priority", "tags", "assignees", "estimate"]);
+const ALLOWED = new Set(["name", "start", "end", "status", "priority", "urgent", "important", "tags", "assignees", "estimate"]);
 
 export async function PUT(request: Request, context: { params: Promise<{ projectId: string }> }) {
-  const denied = await rejectUnlessEditor();
-  if (denied) return denied;
   const { projectId } = await context.params;
+  const denied = await rejectUnlessProject(projectId, "manage");
+  if (denied) return denied;
   const body = (await request.json()) as { view?: string; columns?: string[] };
   if (body.view !== "gantt" && body.view !== "list") {
     return Response.json({ error: "Вид" }, { status: 400 });

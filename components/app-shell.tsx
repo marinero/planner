@@ -1,10 +1,12 @@
 "use client";
 
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PlusMenu } from "@/components/add-task-control";
+import { SpaceMembersDialog } from "@/components/space-members";
 import { TeamsBlock } from "@/components/teams-block";
+import { UserManagementDialog } from "@/components/user-management";
 import { UsersBlock } from "@/components/users-block";
 import type { DirectoryUser, NavSpace, NavTeam } from "@/lib/types";
 
@@ -19,6 +21,7 @@ export function AppShell({
   user,
   storageUser,
   canEdit = false,
+  signedIn = false,
   children,
 }: {
   nav: NavSpace[];
@@ -29,9 +32,12 @@ export function AppShell({
   user?: React.ReactNode;
   storageUser?: string;
   canEdit?: boolean;
+  signedIn?: boolean;
   children: React.ReactNode;
 }) {
   const router = useRouter();
+  const pathname = usePathname();
+  const todoActive = pathname === "/todo";
   const [spaces, setSpaces] = useState(nav);
   const [collapsed, setCollapsed] = useState(() => defaultCollapsed(nav, currentProjectId));
   const [hydrated, setHydrated] = useState(false);
@@ -46,6 +52,8 @@ export function AppShell({
   const [addingSpace, setAddingSpace] = useState(false);
   const [spaceName, setSpaceName] = useState("");
   const [projectDraft, setProjectDraft] = useState<{ spaceId: string; name: string } | null>(null);
+  const [membersSpace, setMembersSpace] = useState<NavSpace | null>(null);
+  const [manageUsers, setManageUsers] = useState<{ userId?: string } | null>(null);
   const [error, setError] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
   const skipBlur = useRef(false);
@@ -119,12 +127,14 @@ export function AppShell({
   }
 
   function openMenu(spaceId: string, x: number, y: number) {
-    if (!canEdit) return;
-    setMenu({ kind: "space", spaceId, ...placeMenu(x, y, 112) });
+    const space = spaces.find((item) => item.id === spaceId);
+    if (!space?.canManage) return;
+    setMenu({ kind: "space", spaceId, ...placeMenu(x, y, canEdit ? 148 : 112) });
   }
 
   function openProjectMenu(spaceId: string, projectId: string, x: number, y: number) {
-    if (!canEdit) return;
+    const space = spaces.find((item) => item.id === spaceId);
+    if (!space?.canManage) return;
     setMenu({ kind: "project", spaceId, projectId, ...placeMenu(x, y, 76) });
   }
 
@@ -142,7 +152,7 @@ export function AppShell({
       return;
     }
     const created = (await response.json()) as { id: string; name: string };
-    setSpaces((current) => [...current, { id: created.id, name: created.name, projects: [] }]);
+    setSpaces((current) => [...current, { id: created.id, name: created.name, projects: [], canManage: true, canAdminister: true }]);
     setCollapsed((current) => {
       const next = new Set(current);
       next.delete(created.id);
@@ -178,7 +188,6 @@ export function AppShell({
   }
 
   async function addToProject(projectId: string, kind: "task" | "milestone") {
-    if (!canEdit) return;
     const response = await fetch(`/api/projects/${projectId}/tasks`, {
       method: "POST",
       headers: { "Content-Type": "application/json" },
@@ -297,7 +306,7 @@ export function AppShell({
           <Link href="/" className="cursor-pointer text-sm font-semibold tracking-wide text-stone-900">
             Planner
           </Link>
-          {canEdit ? (
+          {signedIn ? (
           <button
             type="button"
             aria-label="Добавить пространство"
@@ -336,7 +345,7 @@ export function AppShell({
                 <div
                   className="flex items-center"
                   onContextMenu={(event) => {
-                    if (!canEdit) return;
+                    if (!space.canManage) return;
                     event.preventDefault();
                     openMenu(space.id, event.clientX, event.clientY);
                   }}
@@ -380,7 +389,7 @@ export function AppShell({
                       <span className="truncate">{space.name}</span>
                     </button>
                   )}
-                  {canEdit ? (
+                  {space.canManage ? (
                   <button
                     type="button"
                     aria-label="Меню пространства"
@@ -423,7 +432,7 @@ export function AppShell({
                             active ? "bg-lime-100 font-medium text-lime-950" : "text-stone-700 hover:bg-stone-100"
                           }`}
                           onContextMenu={(event) => {
-                            if (!canEdit) return;
+                            if (!space.canManage) return;
                             event.preventDefault();
                             openProjectMenu(space.id, project.id, event.clientX, event.clientY);
                           }}
@@ -461,7 +470,7 @@ export function AppShell({
                               {project.name}
                             </Link>
                           )}
-                          {canEdit && renamingProjectId !== project.id ? (
+                          {space.canManage && renamingProjectId !== project.id ? (
                             <button
                               type="button"
                               aria-label="Меню проекта"
@@ -479,7 +488,7 @@ export function AppShell({
                               •••
                             </button>
                           ) : null}
-                          {canEdit && renamingProjectId !== project.id ? <PlusMenu label="Добавить Task или Milestone" onCreate={(kind) => void addToProject(project.id, kind)} /> : null}
+                          {space.canManage && renamingProjectId !== project.id ? <PlusMenu label="Добавить Task или Milestone" onCreate={(kind) => void addToProject(project.id, kind)} /> : null}
                         </div>
                       );
                     })}
@@ -490,13 +499,26 @@ export function AppShell({
           })}
           </section>
           <TeamsBlock teams={teams} users={users} canEdit={canEdit} />
-          <UsersBlock users={users} currentEmail={storageUser} canEdit={canEdit} />
+          <UsersBlock
+            users={users}
+            currentEmail={storageUser}
+            canEdit={canEdit}
+            onManage={canEdit ? (userId) => setManageUsers({ userId }) : undefined}
+          />
           {error ? <p className="px-2 text-xs text-red-700">{error}</p> : null}
         </nav>
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex h-10 items-center justify-between gap-4 border-b border-stone-200 bg-white px-4">
-          <h1 className="truncate text-base font-semibold">{title}</h1>
+          <div className="flex min-w-0 items-center gap-3">
+            <Link
+              href="/todo"
+              className={`shrink-0 rounded-md px-3 py-1 text-sm ${todoActive ? "bg-stone-900 text-white" : "text-stone-700 hover:bg-stone-100"}`}
+            >
+              To Do
+            </Link>
+            <h1 className="truncate text-base font-semibold">{title}</h1>
+          </div>
           {user}
         </header>
         <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
@@ -507,17 +529,19 @@ export function AppShell({
           className="fixed z-50 w-44 rounded-md border border-stone-200 bg-white py-1 shadow-lg"
           style={{ left: menu.x, top: menu.y }}
         >
-          <button
-            type="button"
-            className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm hover:bg-stone-100"
-            onClick={() => {
-              setRenamingId(menuSpace.id);
-              setRenameValue(menuSpace.name);
-              setMenu(null);
-            }}
-          >
-            Переименовать
-          </button>
+          {menuSpace.canAdminister ? (
+            <button
+              type="button"
+              className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm hover:bg-stone-100"
+              onClick={() => {
+                setRenamingId(menuSpace.id);
+                setRenameValue(menuSpace.name);
+                setMenu(null);
+              }}
+            >
+              Переименовать
+            </button>
+          ) : null}
           <button
             type="button"
             className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm hover:bg-stone-100"
@@ -533,13 +557,27 @@ export function AppShell({
           >
             Создать проект
           </button>
-          <button
-            type="button"
-            className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm text-red-700 hover:bg-stone-100"
-            onClick={() => void removeSpace(menuSpace)}
-          >
-            Удалить
-          </button>
+          {canEdit ? (
+            <button
+              type="button"
+              className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm hover:bg-stone-100"
+              onClick={() => {
+                setMembersSpace(menuSpace);
+                setMenu(null);
+              }}
+            >
+              Пользователи
+            </button>
+          ) : null}
+          {menuSpace.canAdminister ? (
+            <button
+              type="button"
+              className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm text-red-700 hover:bg-stone-100"
+              onClick={() => void removeSpace(menuSpace)}
+            >
+              Удалить
+            </button>
+          ) : null}
         </div>
       ) : null}
       {menu?.kind === "project" && menuProject ? (
@@ -567,6 +605,16 @@ export function AppShell({
             Удалить
           </button>
         </div>
+      ) : null}
+      {membersSpace ? <SpaceMembersDialog space={membersSpace} users={users} onClose={() => setMembersSpace(null)} /> : null}
+      {manageUsers ? (
+        <UserManagementDialog
+          users={users}
+          teams={teams}
+          currentUserId={users.find((user) => user.email.toLowerCase() === storageUser?.toLowerCase())?.id}
+          initialUserId={manageUsers.userId}
+          onClose={() => setManageUsers(null)}
+        />
       ) : null}
     </div>
   );

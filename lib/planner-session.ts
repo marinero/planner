@@ -22,7 +22,7 @@ async function hmacKey(secret: string) {
 }
 
 export async function signPlannerSession(
-  session: { email: string; name: string; username?: string; role?: string },
+  session: { email: string; name: string; username?: string },
   secret: string,
 ) {
   const payload: PlannerSession = {
@@ -31,7 +31,6 @@ export async function signPlannerSession(
     exp: Math.floor(Date.now() / 1000) + MAX_AGE,
   };
   if (session.username) payload.username = session.username;
-  if (session.role) payload.role = session.role;
   const body = bytesToBase64Url(new TextEncoder().encode(JSON.stringify(payload)));
   const signature = new Uint8Array(await crypto.subtle.sign("HMAC", await hmacKey(secret), new TextEncoder().encode(body)));
   return `${body}.${bytesToBase64Url(signature)}`;

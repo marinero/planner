@@ -4,10 +4,13 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { DateCell } from "@/components/date-cell";
+import { FlagChoice } from "@/components/flag-picker";
 import { DescriptionEditor } from "@/components/description-editor";
 import { StatusBadge } from "@/components/status-badge";
 import { StatusPicker } from "@/components/status-picker";
-import { datesAfterPick, formatRu } from "@/lib/dates";
+import { UserHover } from "@/components/user-hover";
+import { datesAfterPick, datesForKind, formatRu } from "@/lib/dates";
+import { assignableUsers } from "@/lib/roles";
 import { statusPaint } from "@/lib/status";
 import type { DirectoryUser, NavTeam, TaskAssigneeLink, TaskRecord } from "@/lib/types";
 
@@ -36,6 +39,9 @@ export function TaskDocument({
   const [statusColor, setStatusColor] = useState(task.statusColor);
   const [startDate, setStartDate] = useState(task.startDate);
   const [endDate, setEndDate] = useState(task.endDate);
+  const [urgent, setUrgent] = useState(task.urgent);
+  const [important, setImportant] = useState(task.important);
+  const [kind, setKind] = useState(task.kind);
   const skipNameBlur = useRef(false);
   const fields: [string, string][] = [
     ["Приоритет", task.priority ?? ""],
@@ -45,7 +51,7 @@ export function TaskDocument({
   ];
   const linkedUserNames = new Set(assigned.filter((link) => link.kind === "user").map((link) => link.name.trim().toLowerCase()));
   const imported = task.assignees.map((person) => person.name).filter((name) => name && !linkedUserNames.has(name.trim().toLowerCase()));
-  const freeUsers = users.filter((user) => !assigned.some((link) => link.kind === "user" && link.id === user.id));
+  const freeUsers = assignableUsers(users).filter((user) => !assigned.some((link) => link.kind === "user" && link.id === user.id));
   const freeTeams = teams.filter((team) => !assigned.some((link) => link.kind === "team" && link.id === team.id));
 
   async function addAssignee(kind: "user" | "team", id: string) {
@@ -105,8 +111,44 @@ export function TaskDocument({
     }
   }
 
+  async function saveFlag(field: "urgent" | "important", value: boolean) {
+    const previous = field === "urgent" ? urgent : important;
+    if (field === "urgent") setUrgent(value);
+    else setImportant(value);
+    const response = await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ [field]: value }),
+    });
+    if (!response.ok) {
+      if (field === "urgent") setUrgent(previous);
+      else setImportant(previous);
+    }
+  }
+
+  async function saveKind(next: "task" | "milestone") {
+    if (next === kind) return;
+    const previous = { kind, startDate, endDate };
+    const dates = datesForKind(next, startDate, endDate);
+    setKind(next);
+    setStartDate(dates.startDate);
+    setEndDate(dates.endDate);
+    const response = await fetch(`/api/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ kind: next }),
+    });
+    if (!response.ok) {
+      setKind(previous.kind);
+      setStartDate(previous.startDate);
+      setEndDate(previous.endDate);
+      return;
+    }
+    router.refresh();
+  }
+
   async function saveDates(field: "start" | "end", iso: string | null) {
-    const next = datesAfterPick({ kind: task.kind, startDate, endDate, children: [] }, field, iso);
+    const next = datesAfterPick({ kind, startDate, endDate, children: [] }, field, iso);
     if (!next) return;
     const previous = { startDate, endDate };
     setStartDate(next.startDate);
@@ -167,16 +209,28 @@ export function TaskDocument({
         )}
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-3">
           <div>
-            <dt className="text-xs text-stone-500">{task.kind === "milestone" ? "Дата" : "Начало"}</dt>
+            <dt className="text-xs text-stone-500">Тип</dt>
+            <dd className="mt-1">
+              <FlagChoice
+                value={kind === "task"}
+                yes="Задача"
+                no="Веха"
+                canEdit={canEdit}
+                onChange={(isTask) => void saveKind(isTask ? "task" : "milestone")}
+              />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-stone-500">{kind === "milestone" ? "Дата" : "Начало"}</dt>
             <dd className="mt-1">
               {canEdit ? (
-                <DateCell value={task.kind === "milestone" ? startDate || endDate : startDate} onPick={(iso) => void saveDates("start", iso)} />
+                <DateCell value={kind === "milestone" ? startDate || endDate : startDate} onPick={(iso) => void saveDates("start", iso)} />
               ) : (
-                formatRu(task.kind === "milestone" ? startDate || endDate : startDate) || "—"
+                formatRu(kind === "milestone" ? startDate || endDate : startDate) || "—"
               )}
             </dd>
           </div>
-          {task.kind === "milestone" ? null : (
+          {kind === "milestone" ? null : (
             <div>
               <dt className="text-xs text-stone-500">Конец</dt>
               <dd className="mt-1">{canEdit ? <DateCell value={endDate} onPick={(iso) => void saveDates("end", iso)} /> : formatRu(endDate) || "—"}</dd>
@@ -190,6 +244,18 @@ export function TaskDocument({
                 <dd>{value}</dd>
               </div>
             ))}
+          <div>
+            <dt className="text-xs text-stone-500">Срочность</dt>
+            <dd className="mt-1">
+              <FlagChoice value={urgent} yes="Срочная" no="Не срочная" canEdit={canEdit} onChange={(value) => void saveFlag("urgent", value)} />
+            </dd>
+          </div>
+          <div>
+            <dt className="text-xs text-stone-500">Важность</dt>
+            <dd className="mt-1">
+              <FlagChoice value={important} yes="Важная" no="Не важная" canEdit={canEdit} onChange={(value) => void saveFlag("important", value)} />
+            </dd>
+          </div>
           <div>
             <dt className="text-xs text-stone-500">Статус</dt>
             <dd className="mt-1">
@@ -208,7 +274,9 @@ export function TaskDocument({
                   {person}
                 </span>
               ))}
-              {assigned.map((link) => (
+              {assigned.map((link) => {
+                const user = link.kind === "user" ? users.find((item) => item.id === link.id) : undefined;
+                const chip = (
                 <span key={`${link.kind}:${link.id}`} className="inline-flex items-center gap-1 rounded bg-lime-100 px-2 py-0.5 text-xs text-lime-950">
                   {link.kind === "team" ? "Команда" : "Пользователь"}: {link.name}
                   {canEdit ? (
@@ -217,7 +285,15 @@ export function TaskDocument({
                     </button>
                   ) : null}
                 </span>
-              ))}
+                );
+                return user ? (
+                  <UserHover key={`${link.kind}:${link.id}`} user={user}>
+                    {chip}
+                  </UserHover>
+                ) : (
+                  chip
+                );
+              })}
               {canEdit ? (
                 <button type="button" onClick={() => setPicking((current) => !current)} className="rounded px-2 py-0.5 text-xs text-stone-500 hover:bg-stone-100">
                   + Добавить
@@ -226,9 +302,11 @@ export function TaskDocument({
               {canEdit && picking ? (
                 <div className="w-full rounded-md border border-stone-200 bg-white p-1 shadow-sm">
                   {freeUsers.map((user) => (
-                    <button key={user.id} type="button" onClick={() => void addAssignee("user", user.id)} className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-stone-100">
-                      Пользователь: {user.name}
-                    </button>
+                    <UserHover key={user.id} user={user} className="block">
+                      <button type="button" onClick={() => void addAssignee("user", user.id)} className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-stone-100">
+                        Пользователь: {user.name}
+                      </button>
+                    </UserHover>
                   ))}
                   {freeTeams.map((team) => (
                     <button key={team.id} type="button" onClick={() => void addAssignee("team", team.id)} className="block w-full rounded px-2 py-1 text-left text-sm hover:bg-stone-100">

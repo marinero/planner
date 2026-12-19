@@ -1,9 +1,13 @@
 import { pool } from "./db";
+import { canEditPlans } from "./roles";
+import { ensureSpaceMembers, ensureTaskFlags, ensureUserBlocked } from "./schema";
 import { collectDescendants } from "./placement";
 import { statusPaint } from "./status";
+import { isOpenTodoStatus, type TodoItem } from "./todo";
 import type {
   Dependency,
   DirectoryUser,
+  ManagedUser,
   NavSpace,
   NavTeam,
   ProjectRecord,
@@ -27,6 +31,8 @@ type TaskRow = {
   status: string | null;
   status_color: string | null;
   priority: string | null;
+  urgent: boolean | null;
+  important: boolean | null;
   tags: string[] | null;
   assignees: { name: string }[] | null;
   custom_fields: Record<string, string> | null;
@@ -51,6 +57,8 @@ function mapTask(row: TaskRow): TaskRecord {
     status: row.status,
     statusColor: row.status_color,
     priority: row.priority,
+    urgent: row.urgent,
+    important: row.important,
     tags: row.tags ?? [],
     assignees: row.assignees ?? [],
     customFields: row.custom_fields ?? {},
@@ -65,24 +73,45 @@ const TASK_SELECT = `
          to_char(start_date, 'YYYY-MM-DD') AS start_date,
          to_char(end_date, 'YYYY-MM-DD') AS end_date,
          time_estimate_minutes, time_spent_minutes, status, status_color, priority,
-         tags, assignees, custom_fields, checklists, attachments, sort_order
+         urgent, important, tags, assignees, custom_fields, checklists, attachments, sort_order
   FROM tasks
 `;
 
-export async function getNavigation(): Promise<NavSpace[]> {
-  const spaces = await pool.query<{ id: string; name: string }>(
-    "SELECT id, name FROM spaces ORDER BY sort_order, name",
-  );
+export async function getNavigation(viewer?: { id: string; admin: boolean } | null): Promise<NavSpace[]> {
+  await ensureSpaceMembers();
+  const spaces = viewer
+    ? await pool.query<{ id: string; name: string; owner_id: string; member: boolean }>(
+        `SELECT id, name, owner_id,
+                EXISTS (
+                  SELECT 1 FROM space_members m WHERE m.space_id = spaces.id AND m.user_id = $1
+                ) AS member
+         FROM spaces
+         WHERE $2::boolean OR owner_id = $1 OR EXISTS (
+           SELECT 1 FROM space_members m WHERE m.space_id = spaces.id AND m.user_id = $1
+         )
+         ORDER BY sort_order, name`,
+        [viewer.id, viewer.admin],
+      )
+    : await pool.query<{ id: string; name: string; owner_id: string; member: boolean }>(
+        "SELECT id, name, owner_id, false AS member FROM spaces ORDER BY sort_order, name",
+      );
+  if (spaces.rows.length === 0) return [];
   const projects = await pool.query<{ id: string; space_id: string; name: string }>(
-    "SELECT id, space_id, name FROM projects ORDER BY sort_order, name",
+    "SELECT id, space_id, name FROM projects WHERE space_id = ANY($1::uuid[]) ORDER BY sort_order, name",
+    [spaces.rows.map((space) => space.id)],
   );
-  return spaces.rows.map((space) => ({
-    id: space.id,
-    name: space.name,
-    projects: projects.rows
-      .filter((project) => project.space_id === space.id)
-      .map((project) => ({ id: project.id, name: project.name })),
-  }));
+  return spaces.rows.map((space) => {
+    const canAdminister = Boolean(viewer && (viewer.admin || space.owner_id === viewer.id));
+    return {
+      id: space.id,
+      name: space.name,
+      canAdminister,
+      canManage: canAdminister || Boolean(viewer && space.member),
+      projects: projects.rows
+        .filter((project) => project.space_id === space.id)
+        .map((project) => ({ id: project.id, name: project.name })),
+    };
+  });
 }
 
 export async function getProject(id: string): Promise<ProjectRecord | null> {
@@ -109,7 +138,58 @@ export async function getProject(id: string): Promise<ProjectRecord | null> {
   };
 }
 
+export async function getTodoItems(spaceIds: string[]): Promise<TodoItem[]> {
+  if (spaceIds.length === 0) return [];
+  await ensureTaskFlags();
+  const result = await pool.query<
+    TaskRow & {
+      space_id: string;
+      space_name: string;
+      project_name: string;
+    }
+  >(
+    `SELECT t.id, t.project_id, t.parent_id, t.kind, t.name, t.markdown_description, t.text_content,
+            to_char(t.start_date, 'YYYY-MM-DD') AS start_date,
+            to_char(t.end_date, 'YYYY-MM-DD') AS end_date,
+            t.time_estimate_minutes, t.time_spent_minutes, t.status, t.status_color, t.priority,
+            t.urgent, t.important, t.tags, t.assignees, t.custom_fields, t.checklists, t.attachments, t.sort_order,
+            s.id AS space_id, s.name AS space_name, p.name AS project_name
+     FROM tasks t
+     JOIN projects p ON p.id = t.project_id
+     JOIN spaces s ON s.id = p.space_id
+     WHERE t.archived = false
+       AND s.id = ANY($1::uuid[])
+       AND NOT EXISTS (
+         SELECT 1 FROM tasks c WHERE c.parent_id = t.id AND c.archived = false
+       )
+     ORDER BY t.start_date NULLS LAST, t.name`,
+    [spaceIds],
+  );
+  const items = result.rows.filter((row) => isOpenTodoStatus(row.status)).map((row) => ({
+    ...mapTask(row),
+    spaceId: row.space_id,
+    spaceName: row.space_name,
+    projectName: row.project_name,
+    assigneeUserIds: [] as string[],
+    assigneeTeamIds: [] as string[],
+  }));
+  if (items.length === 0) return [];
+  const links = await pool.query<{ task_id: string; kind: "user" | "team"; user_id: string | null; team_id: string | null }>(
+    `SELECT task_id, kind, user_id, team_id FROM task_assignees WHERE task_id = ANY($1::uuid[])`,
+    [items.map((item) => item.id)],
+  );
+  const byId = new Map(items.map((item) => [item.id, item]));
+  for (const link of links.rows) {
+    const item = byId.get(link.task_id);
+    if (!item) continue;
+    if (link.kind === "user" && link.user_id) item.assigneeUserIds.push(link.user_id);
+    if (link.kind === "team" && link.team_id) item.assigneeTeamIds.push(link.team_id);
+  }
+  return items;
+}
+
 export async function getTasks(projectId: string): Promise<TaskRecord[]> {
+  await ensureTaskFlags();
   const result = await pool.query<TaskRow>(
     `${TASK_SELECT} WHERE project_id = $1 AND archived = false ORDER BY sort_order, name`,
     [projectId],
@@ -139,12 +219,14 @@ export async function getColumns(projectId: string): Promise<Record<"gantt" | "l
 }
 
 export async function getTask(id: string): Promise<TaskRecord | null> {
+  await ensureTaskFlags();
   const result = await pool.query<TaskRow>(`${TASK_SELECT} WHERE id = $1`, [id]);
   const row = result.rows[0];
   return row ? mapTask(row) : null;
 }
 
 export async function getChildTasks(parentId: string): Promise<TaskRecord[]> {
+  await ensureTaskFlags();
   const result = await pool.query<TaskRow>(
     `${TASK_SELECT} WHERE parent_id = $1 AND archived = false ORDER BY sort_order, name`,
     [parentId],
@@ -208,16 +290,48 @@ export async function saveColumns(projectId: string, view: "gantt" | "list", col
   );
 }
 
-export async function createSpace(name: string): Promise<{ id: string; name: string }> {
-  const owner = await pool.query<{ id: string }>("SELECT id FROM users ORDER BY created_at LIMIT 1");
-  const ownerId = owner.rows[0]?.id;
-  if (!ownerId) throw new Error("Нет пользователя");
+export async function createSpace(ownerId: string, name: string): Promise<{ id: string; name: string }> {
   const order = await pool.query<{ next: number }>("SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM spaces");
   const result = await pool.query<{ id: string; name: string }>(
     `INSERT INTO spaces (owner_id, name, sort_order) VALUES ($1, $2, $3) RETURNING id, name`,
     [ownerId, name, order.rows[0]?.next ?? 1],
   );
   return result.rows[0];
+}
+
+export async function getSpaceMembership(spaceId: string): Promise<{ ownerId: string; memberIds: string[] } | null> {
+  await ensureSpaceMembers();
+  const space = await pool.query<{ owner_id: string }>("SELECT owner_id FROM spaces WHERE id = $1", [spaceId]);
+  const ownerId = space.rows[0]?.owner_id;
+  if (!ownerId) return null;
+  const members = await pool.query<{ user_id: string }>(
+    "SELECT user_id FROM space_members WHERE space_id = $1 AND user_id <> $2",
+    [spaceId, ownerId],
+  );
+  return { ownerId, memberIds: members.rows.map((row) => row.user_id) };
+}
+
+export async function addSpaceMember(spaceId: string, userId: string): Promise<"ok" | "missing" | "owner"> {
+  await ensureSpaceMembers();
+  const space = await pool.query<{ owner_id: string }>("SELECT owner_id FROM spaces WHERE id = $1", [spaceId]);
+  const ownerId = space.rows[0]?.owner_id;
+  if (!ownerId) return "missing";
+  if (ownerId === userId) return "owner";
+  const user = await pool.query("SELECT id FROM users WHERE id = $1", [userId]);
+  if (!user.rows[0]) return "missing";
+  await pool.query(
+    "INSERT INTO space_members (space_id, user_id) VALUES ($1, $2) ON CONFLICT DO NOTHING",
+    [spaceId, userId],
+  );
+  return "ok";
+}
+
+export async function removeSpaceMember(spaceId: string, userId: string): Promise<boolean> {
+  await ensureSpaceMembers();
+  const space = await pool.query("SELECT id FROM spaces WHERE id = $1", [spaceId]);
+  if (!space.rows[0]) return false;
+  await pool.query("DELETE FROM space_members WHERE space_id = $1 AND user_id = $2", [spaceId, userId]);
+  return true;
 }
 
 export async function renameSpace(id: string, name: string): Promise<boolean> {
@@ -286,21 +400,85 @@ export async function getTeams(): Promise<NavTeam[]> {
   return teams;
 }
 
+type UserRow = {
+  id: string;
+  name: string;
+  email: string;
+  from_google: boolean;
+  blocked: boolean;
+  created_at?: string;
+};
+
+function mapUser(row: UserRow): DirectoryUser {
+  return {
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    fromGoogle: row.from_google,
+    blocked: row.blocked,
+    admin: canEditPlans(row.email),
+    createdAt: row.created_at,
+  };
+}
+
+const USER_SELECT = `id, name, email, google_sub IS NOT NULL AS from_google, blocked, to_char(created_at, 'YYYY-MM-DD') AS created_at`;
+
 export async function getUsers(): Promise<DirectoryUser[]> {
-  const result = await pool.query<{ id: string; name: string; email: string; from_google: boolean }>(
-    `SELECT id, name, email, google_sub IS NOT NULL AS from_google FROM users ORDER BY name`,
+  await ensureUserBlocked();
+  const result = await pool.query<UserRow>(`SELECT ${USER_SELECT} FROM users ORDER BY name, email`);
+  return result.rows.map(mapUser);
+}
+
+export async function getManagedUsers(): Promise<ManagedUser[]> {
+  await ensureSpaceMembers();
+  const users = await getUsers();
+  const spaces = await pool.query<{ user_id: string; id: string; name: string; role: "owner" | "member" }>(
+    `SELECT s.owner_id AS user_id, s.id, s.name, 'owner'::text AS role
+     FROM spaces s
+     UNION ALL
+     SELECT m.user_id, s.id, s.name, 'member'::text AS role
+     FROM space_members m
+     JOIN spaces s ON s.id = m.space_id
+     WHERE m.user_id <> s.owner_id
+     ORDER BY 3`,
   );
-  return result.rows.map((row) => ({ id: row.id, name: row.name, email: row.email, fromGoogle: row.from_google }));
+  const teams = await pool.query<{ user_id: string; id: string; name: string }>(
+    `SELECT m.user_id, t.id, t.name
+     FROM team_members m
+     JOIN teams t ON t.id = m.team_id
+     ORDER BY t.name`,
+  );
+  return users.map((user) => ({
+    ...user,
+    spaces: spaces.rows.filter((row) => row.user_id === user.id).map((row) => ({ id: row.id, name: row.name, role: row.role })),
+    teams: teams.rows.filter((row) => row.user_id === user.id).map((row) => ({ id: row.id, name: row.name })),
+  }));
 }
 
 export async function renameUser(id: string, name: string): Promise<DirectoryUser | null> {
-  const result = await pool.query<{ id: string; name: string; email: string; from_google: boolean }>(
-    `UPDATE users SET name = $2 WHERE id = $1 RETURNING id, name, email, google_sub IS NOT NULL AS from_google`,
+  await ensureUserBlocked();
+  const result = await pool.query<UserRow>(
+    `UPDATE users SET name = $2 WHERE id = $1 RETURNING ${USER_SELECT}`,
     [id, name],
   );
   const row = result.rows[0];
-  if (!row) return null;
-  return { id: row.id, name: row.name, email: row.email, fromGoogle: row.from_google };
+  return row ? mapUser(row) : null;
+}
+
+export async function setUserBlocked(id: string, blocked: boolean): Promise<DirectoryUser | null> {
+  await ensureUserBlocked();
+  const result = await pool.query<UserRow>(
+    `UPDATE users SET blocked = $2 WHERE id = $1 RETURNING ${USER_SELECT}`,
+    [id, blocked],
+  );
+  const row = result.rows[0];
+  return row ? mapUser(row) : null;
+}
+
+export async function userIsBlocked(email: string): Promise<boolean> {
+  await ensureUserBlocked();
+  const result = await pool.query<{ blocked: boolean }>("SELECT blocked FROM users WHERE lower(email) = lower($1)", [email]);
+  return Boolean(result.rows[0]?.blocked);
 }
 
 export async function createTeam(name: string): Promise<{ id: string; name: string }> {
@@ -318,19 +496,17 @@ export async function deleteTeam(id: string): Promise<boolean> {
 }
 
 export async function findOrCreateUser(name: string, email: string): Promise<DirectoryUser> {
-  const existing = await pool.query<{ id: string; name: string; email: string; from_google: boolean }>(
-    "SELECT id, name, email, google_sub IS NOT NULL AS from_google FROM users WHERE lower(email) = lower($1)",
+  await ensureUserBlocked();
+  const existing = await pool.query<UserRow>(
+    `SELECT ${USER_SELECT} FROM users WHERE lower(email) = lower($1)`,
     [email],
   );
-  if (existing.rows[0]) {
-    const row = existing.rows[0];
-    return { id: row.id, name: row.name, email: row.email, fromGoogle: row.from_google };
-  }
-  const created = await pool.query<{ id: string; name: string; email: string }>(
-    "INSERT INTO users (email, name) VALUES ($1, $2) RETURNING id, name, email",
+  if (existing.rows[0]) return mapUser(existing.rows[0]);
+  const created = await pool.query<UserRow>(
+    `INSERT INTO users (email, name) VALUES ($1, $2) RETURNING ${USER_SELECT}`,
     [email, name],
   );
-  return { ...created.rows[0], fromGoogle: false };
+  return mapUser(created.rows[0]);
 }
 
 export async function upsertGoogleUser(profile: { sub: string; email: string; name: string }): Promise<string> {
@@ -408,10 +584,47 @@ export async function removeTaskAssignee(taskId: string, kind: "user" | "team", 
   await pool.query("DELETE FROM task_assignees WHERE task_id = $1 AND team_id = $2", [taskId, id]);
 }
 
+const KIND_DATES = `
+  start_date = CASE
+    WHEN $KIND = 'milestone' THEN COALESCE(end_date, start_date)
+    ELSE COALESCE(start_date, end_date)
+  END,
+  end_date = CASE
+    WHEN $KIND = 'milestone' THEN COALESCE(end_date, start_date)
+    ELSE COALESCE(end_date, start_date)
+  END
+`;
+
+export async function setTaskKind(id: string, kind: "task" | "milestone"): Promise<boolean> {
+  const result = await pool.query(
+    `UPDATE tasks SET kind = $2, ${KIND_DATES.replaceAll("$KIND", "$2")}, updated_at = now() WHERE id = $1`,
+    [id, kind],
+  );
+  return (result.rowCount ?? 0) > 0;
+}
+
+export async function setTasksKind(projectId: string, ids: string[], kind: "task" | "milestone"): Promise<string[]> {
+  const result = await pool.query<{ id: string }>(
+    `UPDATE tasks SET kind = $3, ${KIND_DATES.replaceAll("$KIND", "$3")}, updated_at = now()
+     WHERE project_id = $1 AND archived = false AND id = ANY($2::uuid[])
+     RETURNING id`,
+    [projectId, ids, kind],
+  );
+  return result.rows.map((row) => row.id);
+}
+
 export async function updateTask(
   id: string,
-  patch: { name?: string; status?: string; startDate?: string | null; endDate?: string | null },
+  patch: {
+    name?: string;
+    status?: string;
+    startDate?: string | null;
+    endDate?: string | null;
+    urgent?: boolean | null;
+    important?: boolean | null;
+  },
 ): Promise<boolean> {
+  await ensureTaskFlags();
   const sets: string[] = [];
   const values: unknown[] = [id];
   if (patch.name != null) {
@@ -432,6 +645,14 @@ export async function updateTask(
   if ("endDate" in patch) {
     values.push(patch.endDate);
     sets.push(`end_date = $${values.length}::date`);
+  }
+  if ("urgent" in patch) {
+    values.push(patch.urgent);
+    sets.push(`urgent = $${values.length}`);
+  }
+  if ("important" in patch) {
+    values.push(patch.important);
+    sets.push(`important = $${values.length}`);
   }
   if (sets.length === 0) return false;
   const result = await pool.query(`UPDATE tasks SET ${sets.join(", ")}, updated_at = now() WHERE id = $1`, values);

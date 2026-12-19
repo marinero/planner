@@ -1,5 +1,5 @@
-import { rejectUnlessEditor } from "@/lib/access";
-import { deleteTasks, moveTasks, placeTasks, setTasksAssignee, setTasksStatus } from "@/lib/queries";
+import { rejectUnlessProject } from "@/lib/access";
+import { deleteTasks, moveTasks, placeTasks, setTasksAssignee, setTasksKind, setTasksStatus } from "@/lib/queries";
 import { PLAN_STATUSES } from "@/lib/status";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -14,9 +14,9 @@ function uuidOrNull(value: unknown): string | null {
 }
 
 export async function POST(request: Request, context: { params: Promise<{ projectId: string }> }) {
-  const denied = await rejectUnlessEditor();
-  if (denied) return denied;
   const { projectId } = await context.params;
+  const denied = await rejectUnlessProject(projectId, "manage");
+  if (denied) return denied;
   if (!UUID.test(projectId)) return Response.json({ error: "Проект" }, { status: 400 });
   const body = (await request.json()) as {
     action?: string;
@@ -26,6 +26,7 @@ export async function POST(request: Request, context: { params: Promise<{ projec
     parentId?: string | null;
     beforeId?: string | null;
     targetProjectId?: string;
+    kind?: string;
   };
   const ids = idsOf(body.ids);
   if (ids.length === 0) return Response.json({ error: "Задачи" }, { status: 400 });
@@ -53,6 +54,13 @@ export async function POST(request: Request, context: { params: Promise<{ projec
     }
   }
 
+  if (body.action === "kind") {
+    const kind = body.kind === "milestone" ? "milestone" : body.kind === "task" ? "task" : null;
+    if (!kind) return Response.json({ error: "Тип" }, { status: 400 });
+    const updated = await setTasksKind(projectId, ids, kind);
+    return Response.json({ ids: updated });
+  }
+
   if (body.action === "delete") {
     await deleteTasks(projectId, ids);
     return Response.json({ ok: true });
@@ -72,6 +80,8 @@ export async function POST(request: Request, context: { params: Promise<{ projec
     const targetProjectId = uuidOrNull(body.targetProjectId);
     const parentId = body.parentId == null || body.parentId === "" ? null : uuidOrNull(body.parentId);
     if (!targetProjectId) return Response.json({ error: "Проект" }, { status: 400 });
+    const targetDenied = await rejectUnlessProject(targetProjectId, "manage");
+    if (targetDenied) return targetDenied;
     if (body.parentId && !parentId) return Response.json({ error: "Родитель" }, { status: 400 });
     const ok = await moveTasks(projectId, ids, targetProjectId, parentId);
     if (!ok) return Response.json({ error: "Не удалось переместить" }, { status: 400 });

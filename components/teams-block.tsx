@@ -2,6 +2,8 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
+import { UserHover } from "@/components/user-hover";
+import { assignableUsers } from "@/lib/roles";
 import type { DirectoryUser, NavTeam } from "@/lib/types";
 
 export function TeamsBlock({ teams, users, canEdit = false }: { teams: NavTeam[]; users: DirectoryUser[]; canEdit?: boolean }) {
@@ -157,7 +159,7 @@ export function TeamsBlock({ teams, users, canEdit = false }: { teams: NavTeam[]
       ) : null}
       {items.map((team) => {
         const expanded = open.has(team.id);
-        const available = directory.filter((user) => !team.members.some((member) => member.id === user.id));
+        const available = assignableUsers(directory).filter((user) => !team.members.some((member) => member.id === user.id));
         return (
           <div key={team.id} className="group">
             <div className="flex items-center">
@@ -190,11 +192,13 @@ export function TeamsBlock({ teams, users, canEdit = false }: { teams: NavTeam[]
             </div>
             {expanded ? (
               <div className="pb-1 pl-6 pr-1">
-                {team.members.map((member) => (
+                {team.members.map((member) => {
+                  const user = directory.find((item) => item.id === member.id);
+                  return (
                   <div key={member.id} className="flex items-center gap-1 py-0.5 text-sm text-stone-700">
-                    <span className="min-w-0 flex-1 truncate" title={member.email}>
-                      {member.name}
-                    </span>
+                    <UserHover user={user ?? member} className="min-w-0 flex-1">
+                      <span className="block truncate">{member.name}</span>
+                    </UserHover>
                     {canEdit ? (
                     <button
                       type="button"
@@ -206,7 +210,8 @@ export function TeamsBlock({ teams, users, canEdit = false }: { teams: NavTeam[]
                     </button>
                     ) : null}
                   </div>
-                ))}
+                  );
+                })}
                 {canEdit && memberFor === team.id ? (
                   <form onSubmit={(event) => void submitMember(event, team.id)} className="space-y-1 py-1">
                     <input
@@ -247,10 +252,11 @@ export function TeamsBlock({ teams, users, canEdit = false }: { teams: NavTeam[]
                         type="button"
                         onClick={() => void addExisting(team.id, user)}
                         className="block w-full truncate rounded px-1 py-0.5 text-left text-xs text-stone-600 hover:bg-stone-100"
-                        title={user.email}
                       >
-                        + {user.name}
-                        {user.fromGoogle ? " · Google" : ""}
+                        <UserHover user={user} className="block truncate">
+                          + {user.name}
+                          {user.fromGoogle ? " · Google" : ""}
+                        </UserHover>
                       </button>
                     ))}
                   </div>

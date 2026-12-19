@@ -1,6 +1,6 @@
 import { AppShell } from "@/components/app-shell";
 import { UserChip } from "@/components/user-chip";
-import { canEditPlans } from "@/lib/access";
+import { isPlannerAdmin } from "@/lib/access";
 import { currentPlannerUser } from "@/lib/current-user";
 import { getNavigation, getTeams, getUsers } from "@/lib/queries";
 
@@ -8,11 +8,16 @@ export const dynamic = "force-dynamic";
 
 export default async function ProfilePage() {
   const session = await currentPlannerUser();
-  const [nav, teams, users] = await Promise.all([getNavigation(), getTeams(), getUsers()]);
-  const roleLabel = session?.role === "admin" ? "Администратор" : session?.role ? "Фанат" : "";
+  const admin = isPlannerAdmin(session);
+  const [nav, teams, users] = await Promise.all([
+    getNavigation(session ? { id: session.id, admin } : null),
+    getTeams(),
+    getUsers(),
+  ]);
+  const roleLabel = session ? (admin ? "Администратор" : "Пользователь") : "";
 
   return (
-    <AppShell nav={nav} teams={teams} users={users} title="Профиль" user={<UserChip />} storageUser={session?.email} canEdit={canEditPlans(session?.email)}>
+    <AppShell nav={nav} teams={teams} users={users} title="Профиль" user={<UserChip />} storageUser={session?.email} canEdit={admin} signedIn={Boolean(session)}>
       <div className="h-full overflow-auto bg-stone-50">
         <div className="mx-auto max-w-2xl space-y-6 px-6 py-10">
           <div>
@@ -37,12 +42,9 @@ export default async function ProfilePage() {
                 </div>
               ) : null}
               {roleLabel ? (
-                <div className="flex items-center justify-between">
-                  <div>
-                    <dt className="font-medium text-stone-800">Роль</dt>
-                    <dd className="text-stone-500">{roleLabel}</dd>
-                  </div>
-                  {session?.role === "admin" ? <span className="rounded bg-sky-100 px-2 py-1 text-xs text-sky-700">Admin</span> : null}
+                <div>
+                  <dt className="font-medium text-stone-800">Роль</dt>
+                  <dd className="text-stone-500">{roleLabel}</dd>
                 </div>
               ) : null}
             </dl>

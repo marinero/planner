@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AddTaskButton } from "@/components/add-task-control";
 import { ColumnMenu } from "@/components/column-menu";
+import { EisenhowerMatrix } from "@/components/eisenhower-matrix";
 import { GanttChart } from "@/components/gantt-chart";
 import { MonthCalendar } from "@/components/month-calendar";
 import { SelectionBar } from "@/components/selection-bar";
@@ -10,11 +11,12 @@ import { TaskSheet } from "@/components/task-sheet";
 import { useCollapsedNodes } from "@/components/use-collapsed-nodes";
 import { useStoredNumber } from "@/components/use-stored-number";
 import { clampNameWidth, NAME_WIDTH_DEFAULT } from "@/lib/column-width";
+import { datesForKind } from "@/lib/dates";
 import { applyPlacement, collectDescendants, rootsInOrder } from "@/lib/placement";
 import { statusPaint } from "@/lib/status";
 import type { Dependency, DirectoryUser, NavSpace, NavTeam, ScheduleUpdate, TaskRecord } from "@/lib/types";
 
-type View = "gantt" | "calendar" | "list";
+type View = "gantt" | "calendar" | "list" | "matrix";
 
 export function ProjectBoard({
   projectId,
@@ -65,7 +67,7 @@ export function ProjectBoard({
   }, []);
 
   const catalog = useMemo(() => {
-    const keys = ["name", "start", "end", "status", "priority", "tags", "assignees", "estimate"];
+    const keys = ["name", "start", "end", "status", "priority", "urgent", "important", "tags", "assignees", "estimate"];
     const custom = new Set<string>();
     for (const task of items) {
       for (const key of Object.keys(task.customFields)) custom.add(`cf:${key}`);
@@ -73,7 +75,8 @@ export function ProjectBoard({
     return [...keys, ...custom];
   }, [items]);
 
-  const activeColumns = view === "calendar" ? [] : columns[view];
+  const gridView = view === "gantt" || view === "list";
+  const activeColumns = gridView ? columns[view] : [];
 
   async function onSchedule(updates: ScheduleUpdate[]) {
     if (!canEdit) return;
@@ -98,7 +101,7 @@ export function ProjectBoard({
   }
 
   async function saveColumnList(next: string[]) {
-    if (!canEdit || view === "calendar") return;
+    if (!canEdit || (view !== "gantt" && view !== "list")) return;
     setColumns({ ...columns, [view]: next });
     const response = await fetch(`/api/projects/${projectId}/columns`, {
       method: "PUT",
@@ -130,6 +133,23 @@ export function ProjectBoard({
       });
     }
     setError("");
+  }
+
+  async function onFlags(id: string, patch: { urgent?: boolean | null; important?: boolean | null }) {
+    if (!canEdit) return;
+    const previous = items;
+    setItems((current) => current.map((task) => (task.id === id ? { ...task, ...patch } : task)));
+    const response = await fetch(`/api/tasks/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(patch),
+    });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось сохранить матрицу");
+    } else {
+      setError("");
+    }
   }
 
   async function onStatus(id: string, status: string) {
@@ -206,6 +226,22 @@ export function ProjectBoard({
         return [{ ...task, parentId: next.parentId, sortOrder }];
       }),
     );
+  }
+
+  async function onBulkKind(kind: "task" | "milestone") {
+    if (!canEdit || selected.size === 0) return;
+    const ids = [...selected];
+    const previous = items;
+    setItems((current) =>
+      current.map((task) => (ids.includes(task.id) ? { ...task, kind, ...datesForKind(kind, task.startDate, task.endDate) } : task)),
+    );
+    const response = await postBulk({ action: "kind", ids, kind });
+    if (!response.ok) {
+      setItems(previous);
+      setError("Не удалось изменить тип");
+    } else {
+      setError("");
+    }
   }
 
   async function onBulkStatus(status: string) {
@@ -286,6 +322,7 @@ export function ProjectBoard({
     onSchedule,
     onAdd: (parentId: string, kind: "task" | "milestone") => void createItem(parentId, kind),
     onStatus,
+    onFlag: (id: string, field: "urgent" | "important", value: boolean) => void onFlags(id, { [field]: value }),
     canEdit,
     nameWidth,
     onNameWidth: (width: number) => setStoredNameWidth(clampNameWidth(width)),
@@ -303,6 +340,7 @@ export function ProjectBoard({
             ["gantt", "Гант"],
             ["calendar", "Календарь"],
             ["list", "Лист"],
+            ["matrix", "Матрица"],
           ] as const
         ).map(([id, label]) => (
           <button
@@ -314,7 +352,7 @@ export function ProjectBoard({
             {label}
           </button>
         ))}
-        {canEdit && view !== "calendar" ? (
+        {canEdit && gridView ? (
           <div className="relative ml-auto">
             <button
               type="button"
@@ -340,8 +378,11 @@ export function ProjectBoard({
         ) : null}
         {view === "calendar" ? <MonthCalendar tasks={items} /> : null}
         {view === "list" ? <TaskSheet {...gridProps} columns={columns.list} /> : null}
+        {view === "matrix" ? (
+          <EisenhowerMatrix tasks={items} canEdit={canEdit} onClassify={(id, urgent, important) => void onFlags(id, { urgent, important })} />
+        ) : null}
       </div>
-      {canEdit && selected.size > 0 && view !== "calendar" ? (
+      {canEdit && selected.size > 0 && gridView ? (
         <SelectionBar
           count={selected.size}
           tasks={items}
@@ -354,6 +395,7 @@ export function ProjectBoard({
           onStatus={(status) => void onBulkStatus(status)}
           onAssignee={(assignee) => void onBulkAssignee(assignee)}
           onMove={(targetProjectId, parentId) => void onBulkMove(targetProjectId, parentId)}
+          onKind={(kind) => void onBulkKind(kind)}
           onDelete={() => void onBulkDelete()}
         />
       ) : null}

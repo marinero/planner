@@ -9,17 +9,22 @@ export function ColumnMenu({
   catalog,
   onClose,
   onChange,
+  locked = ["name"],
+  labels = COLUMN_LABELS,
 }: {
   open: boolean;
   columns: string[];
   catalog: string[];
   onClose: () => void;
   onChange: (columns: string[]) => void;
+  locked?: string[];
+  labels?: Record<string, string>;
 }) {
   const [order, setOrder] = useState<string[]>(() => arrange(columns, catalog));
   const dragKey = useRef<string | null>(null);
   const orderRef = useRef(order);
   const ref = useRef<HTMLDivElement>(null);
+  const lockedSet = new Set(locked);
 
   useEffect(() => {
     const next = arrange(columns, catalog);
@@ -42,13 +47,13 @@ export function ColumnMenu({
   const selected = new Set(columns);
 
   function persist(nextOrder: string[], nextSelected: Set<string>) {
-    const visible = nextOrder.filter((key) => key === "name" || nextSelected.has(key));
-    onChange(["name", ...visible.filter((key) => key !== "name")]);
+    const visible = nextOrder.filter((key) => lockedSet.has(key) || nextSelected.has(key));
+    onChange([...locked, ...visible.filter((key) => !lockedSet.has(key))]);
   }
 
   function move(overKey: string) {
     const fromKey = dragKey.current;
-    if (!fromKey || fromKey === "name" || overKey === "name" || fromKey === overKey) return;
+    if (!fromKey || lockedSet.has(fromKey) || lockedSet.has(overKey) || fromKey === overKey) return;
     setOrder((current) => {
       const next = [...current];
       const from = next.indexOf(fromKey);
@@ -64,7 +69,7 @@ export function ColumnMenu({
   return (
     <div ref={ref} className="absolute right-0 z-30 mt-1 w-56 rounded-md border border-stone-200 bg-white p-1 shadow-lg">
       {order.map((key) => {
-        const locked = key === "name";
+        const frozen = lockedSet.has(key);
         return (
           <div
             key={key}
@@ -75,9 +80,9 @@ export function ColumnMenu({
             className="flex items-center gap-2 rounded px-1 py-1 text-sm"
           >
             <span
-              role={locked ? undefined : "button"}
-              aria-label={locked ? undefined : `Порядок: ${COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}`}
-              draggable={!locked}
+              role={frozen ? undefined : "button"}
+              aria-label={frozen ? undefined : `Порядок: ${labels[key] ?? key.replace(/^cf:/, "")}`}
+              draggable={!frozen}
               onDragStart={() => {
                 dragKey.current = key;
               }}
@@ -85,16 +90,16 @@ export function ColumnMenu({
                 dragKey.current = null;
                 persist(orderRef.current, selected);
               }}
-              className={`w-4 select-none text-center text-stone-400 ${locked ? "cursor-default" : "cursor-grab"}`}
-              title={locked ? undefined : "Порядок"}
+              className={`w-4 select-none text-center text-stone-400 ${frozen ? "cursor-default" : "cursor-grab"}`}
+              title={frozen ? undefined : "Порядок"}
             >
-              {locked ? "" : "⋮⋮"}
+              {frozen ? "" : "⋮⋮"}
             </span>
             <label className="flex min-w-0 flex-1 items-center gap-2">
               <input
                 type="checkbox"
-                checked={locked || selected.has(key)}
-                disabled={locked}
+                checked={frozen || selected.has(key)}
+                disabled={frozen}
                 onChange={() => {
                   const next = new Set(selected);
                   if (next.has(key)) next.delete(key);
@@ -102,7 +107,7 @@ export function ColumnMenu({
                   persist(order, next);
                 }}
               />
-              <span className="truncate">{COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}</span>
+              <span className="truncate">{labels[key] ?? key.replace(/^cf:/, "")}</span>
             </label>
           </div>
         );
