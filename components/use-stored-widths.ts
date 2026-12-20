@@ -6,6 +6,8 @@ import { clampColumnWidth, type ColumnWidths } from "@/lib/column-width";
 export function useStoredWidths(storageKey: string, seedNameWidth?: number) {
   const [widths, setWidths] = useState<ColumnWidths>({});
   const savedFor = useRef<string | null>(null);
+  const seedNameWidthRef = useRef(seedNameWidth);
+  seedNameWidthRef.current = seedNameWidth;
 
   useEffect(() => {
     let next: ColumnWidths = {};
@@ -22,10 +24,16 @@ export function useStoredWidths(storageKey: string, seedNameWidth?: number) {
     } catch {
       next = {};
     }
-    if (next.name == null && seedNameWidth != null) next.name = clampColumnWidth("name", seedNameWidth);
+    const seed = seedNameWidthRef.current;
+    if (next.name == null && seed != null) next.name = clampColumnWidth("name", seed);
     setWidths(next);
     savedFor.current = null;
-  }, [seedNameWidth, storageKey]);
+  }, [storageKey]);
+
+  useEffect(() => {
+    if (seedNameWidth == null) return;
+    setWidths((current) => (current.name != null ? current : { ...current, name: clampColumnWidth("name", seedNameWidth) }));
+  }, [seedNameWidth]);
 
   useEffect(() => {
     if (savedFor.current === null) {

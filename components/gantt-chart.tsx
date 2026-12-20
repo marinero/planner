@@ -333,14 +333,14 @@ export function GanttChart({
       <div ref={scrollerRef} className="min-h-0 flex-1 overflow-auto bg-white">
         <div className="min-w-full" style={{ width: leftWidth + timelineWidth }}>
           <div className="flex" style={{ height: HEADER_H }}>
-            <div className="sticky left-0 z-20 flex shrink-0 border-b border-r border-stone-200 bg-white text-xs font-medium text-stone-500" style={{ width: leftWidth }}>
+            <div className="sticky left-0 z-20 flex shrink-0 border-b border-r border-stone-200 bg-stone-100 text-xs font-medium text-stone-600" style={{ width: leftWidth }}>
               {columns.map((key) => (
-                <div key={key} className={`relative flex items-center overflow-hidden border-r border-stone-100 ${key === "name" ? "px-2" : "px-1"} ${centeredColumn(key) ? "justify-center text-center" : ""}`} style={{ width: widthOf(key) }}>
+                <div key={key} className={`relative flex items-center overflow-hidden border-r border-stone-200 ${key === "name" ? "px-2" : "px-1"} ${centeredColumn(key) ? "justify-center text-center" : ""}`} style={{ width: widthOf(key) }}>
                   <span className="truncate">{COLUMN_LABELS[key] ?? key.replace(/^cf:/, "")}</span>
                 </div>
               ))}
             </div>
-            <div className="flex border-b border-stone-200 bg-stone-50 text-xs text-stone-500" style={{ width: timelineWidth }}>
+            <div className="flex border-b border-stone-200 bg-stone-100 text-xs text-stone-600" style={{ width: timelineWidth }}>
               {months.map((month) => (
                 <div key={month.key} className="flex items-center border-l border-stone-200 px-1" style={{ width: month.days * dayWidth }}>
                   {month.label}
@@ -348,8 +348,8 @@ export function GanttChart({
               ))}
             </div>
           </div>
-          <div className="relative z-0">
-            <div className="pointer-events-none sticky left-0 z-30 h-0" style={{ width: leftWidth }}>
+          <div className="relative z-30">
+            <div className="pointer-events-none sticky left-0 z-40 h-0" style={{ width: leftWidth }}>
               {columns.map((key, index) => {
                 const edge = columns.slice(0, index + 1).reduce((sum, item) => sum + widthOf(item), 0);
                 return (

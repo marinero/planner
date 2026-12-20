@@ -61,7 +61,7 @@ export function TaskSheet({
         className="border-collapse text-sm"
         style={{ width: columns.reduce((sum, key) => sum + widthOf(key), 0), tableLayout: "fixed" }}
       >
-        <thead className="sticky top-0 z-10 bg-stone-50 text-left text-xs text-stone-500">
+        <thead className="sticky top-0 z-10 bg-stone-100 text-left text-xs text-stone-600">
           <tr>
             {columns.map((key) => (
               <th
