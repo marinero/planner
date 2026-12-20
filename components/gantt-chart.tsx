@@ -62,7 +62,9 @@ export function GanttChart({
 }) {
   const forest = useMemo(() => buildForest(tasks), [tasks]);
   const widthOf = (key: string) => columnWidth(key, nameWidth, widths);
-  const [zoom, setZoom] = useState<"fit" | "month">("fit");
+  const [zoom, setZoom] = useState<"fit" | "month" | "custom">("fit");
+  const [customStart, setCustomStart] = useState<string | null>(null);
+  const [customEnd, setCustomEnd] = useState<string | null>(null);
   const [viewport, setViewport] = useState(1100);
   const [drag, setDrag] = useState<Drag | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -78,7 +80,7 @@ export function GanttChart({
   const { marker, onGripPointerDown } = useRowDrag({ enabled: canEdit, rows, tasks, selected, onSelect, onPlace });
   const today = todayIso();
 
-  const range = useMemo(() => {
+  const autoRange = useMemo(() => {
     const dates = rows.flatMap((row) => [row.rollupStart, row.rollupEnd]).filter((value): value is string => Boolean(value));
     dates.push(today);
     const sorted = [...dates].sort();
@@ -86,6 +88,15 @@ export function GanttChart({
     const end = monthEnd(shiftDate(sorted.at(-1) ?? today, 14));
     return { start, end, days: daysBetween(start, end) + 1 };
   }, [rows, today]);
+
+  const range = useMemo(() => {
+    if (zoom === "custom" && customStart && customEnd) {
+      const start = customStart <= customEnd ? customStart : customEnd;
+      const end = customStart <= customEnd ? customEnd : customStart;
+      return { start, end, days: daysBetween(start, end) + 1 };
+    }
+    return autoRange;
+  }, [autoRange, customEnd, customStart, zoom]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -181,6 +192,26 @@ export function GanttChart({
     el.scrollLeft = Math.max(0, x - el.clientWidth * 0.7);
   }
 
+  function openCustom() {
+    setZoom("custom");
+    if (!customStart || !customEnd) {
+      setCustomStart(autoRange.start);
+      setCustomEnd(autoRange.end);
+    }
+  }
+
+  function pickCustomStart(iso: string | null) {
+    if (!iso) return;
+    setCustomStart(iso);
+    if (customEnd && iso > customEnd) setCustomEnd(iso);
+  }
+
+  function pickCustomEnd(iso: string | null) {
+    if (!iso) return;
+    setCustomEnd(iso);
+    if (customStart && iso < customStart) setCustomStart(iso);
+  }
+
   return (
     <div className="flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
@@ -202,7 +233,25 @@ export function GanttChart({
           >
             Месяц
           </button>
+          <button
+            type="button"
+            onClick={openCustom}
+            className={`border-l border-stone-300 px-2 py-1 ${zoom === "custom" ? "bg-stone-900 text-white" : "bg-white"}`}
+          >
+            Custom
+          </button>
         </div>
+        {zoom === "custom" ? (
+          <div className="flex items-center gap-1 text-sm">
+            <div className="w-[92px] rounded-md border border-stone-300 px-1 py-0.5">
+              <DateCell value={customStart} onPick={pickCustomStart} />
+            </div>
+            <span className="text-stone-400">—</span>
+            <div className="w-[92px] rounded-md border border-stone-300 px-1 py-0.5">
+              <DateCell value={customEnd} onPick={pickCustomEnd} />
+            </div>
+          </div>
+        ) : null}
       </div>
       <div ref={scrollerRef} className="min-h-0 flex-1 overflow-auto bg-white">
         <div className="min-w-full" style={{ width: leftWidth + timelineWidth }}>
@@ -276,12 +325,18 @@ export function GanttChart({
                       </div>
                     ))}
                   </div>
-                  <div className={`relative border-b border-stone-100 group-hover/row:bg-stone-50 ${mark}`} style={{ width: timelineWidth }}>
+                  <div className={`relative overflow-hidden border-b border-stone-100 group-hover/row:bg-stone-50 ${mark}`} style={{ width: timelineWidth }}>
                     {row.rollupStart && row.rollupEnd ? (
-                      <Bar
+                      <VisibleBar
                         row={row}
-                        left={xOf(row.rollupStart) + offset}
-                        width={Math.max(dayWidth, (daysBetween(row.rollupStart, row.rollupEnd) + 1) * dayWidth + resize)}
+                        start={row.rollupStart}
+                        end={row.rollupEnd}
+                        rangeStart={range.start}
+                        rangeEnd={range.end}
+                        xOf={xOf}
+                        dayWidth={dayWidth}
+                        offset={offset}
+                        resize={resize}
                         onPointerDown={(event) => beginDrag(event, row, "move")}
                         onPointerMove={moveDrag}
                         onPointerUp={endDrag}
@@ -296,13 +351,14 @@ export function GanttChart({
             {today >= range.start && today <= range.end ? (
               <div className="pointer-events-none absolute z-10 w-px bg-red-500" style={{ left: leftWidth + xOf(today), top: 0, height: rows.length * ROW_H }} />
             ) : null}
-            <svg className="pointer-events-none absolute z-10" style={{ left: leftWidth, top: 0, width: timelineWidth, height: rows.length * ROW_H }}>
+            <svg className="pointer-events-none absolute z-10 overflow-hidden" style={{ left: leftWidth, top: 0, width: timelineWidth, height: rows.length * ROW_H }}>
               {dependencies.map((link) => {
                 const from = rows.find((row) => row.id === link.predecessorId);
                 const to = rows.find((row) => row.id === link.successorId);
                 const fromIndex = rowIndex.get(link.predecessorId);
                 const toIndex = rowIndex.get(link.successorId);
                 if (!from?.rollupEnd || !to?.rollupStart || fromIndex == null || toIndex == null) return null;
+                if (from.rollupEnd < range.start || to.rollupStart > range.end) return null;
                 const x1 = xOf(from.rollupEnd) + dayWidth;
                 const x2 = xOf(to.rollupStart);
                 const y1 = fromIndex * ROW_H + ROW_H / 2;
@@ -323,6 +379,56 @@ export function GanttChart({
         </div>
       </div>
     </div>
+  );
+}
+
+function VisibleBar({
+  row,
+  start,
+  end,
+  rangeStart,
+  rangeEnd,
+  xOf,
+  dayWidth,
+  offset,
+  resize,
+  onPointerDown,
+  onPointerMove,
+  onPointerUp,
+  onResizeDown,
+  canEdit,
+}: {
+  row: TaskNode;
+  start: string;
+  end: string;
+  rangeStart: string;
+  rangeEnd: string;
+  xOf: (iso: string) => number;
+  dayWidth: number;
+  offset: number;
+  resize: number;
+  onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
+  onPointerMove: (event: React.PointerEvent<HTMLElement>) => void;
+  onPointerUp: (event: React.PointerEvent<HTMLElement>) => void;
+  onResizeDown: (event: React.PointerEvent<HTMLElement>) => void;
+  canEdit: boolean;
+}) {
+  if (end < rangeStart || start > rangeEnd) return null;
+  const clippedStart = start < rangeStart ? rangeStart : start;
+  const clippedEnd = end > rangeEnd ? rangeEnd : end;
+  const left = xOf(clippedStart) + offset;
+  const width = Math.max(dayWidth, (daysBetween(clippedStart, clippedEnd) + 1) * dayWidth + resize);
+  return (
+    <Bar
+      row={row}
+      left={left}
+      width={width}
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={onPointerUp}
+      onResizeDown={onResizeDown}
+      canEdit={canEdit}
+    />
   );
 }
 
