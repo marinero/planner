@@ -12,7 +12,9 @@ import { StatusBadge } from "@/components/status-badge";
 import { importantLabel, urgentLabel } from "@/lib/eisenhower";
 import { StatusPicker } from "@/components/status-picker";
 import { useRowDrag } from "@/components/use-row-drag";
+import { useStoredGanttView } from "@/components/use-stored-gantt-view";
 import { columnWidth, type ColumnWidths } from "@/lib/column-width";
+import type { GanttZoom } from "@/lib/gantt-view";
 import { statusPaint } from "@/lib/status";
 import type { Marker } from "@/lib/placement";
 
@@ -41,6 +43,7 @@ export function GanttChart({
   selected,
   onSelect,
   onPlace,
+  storageKey,
 }: {
   tasks: TaskRecord[];
   dependencies: Dependency[];
@@ -59,12 +62,14 @@ export function GanttChart({
   selected: Set<string>;
   onSelect: (id: string, shift: boolean, visibleIds: string[]) => void;
   onPlace: (ids: string[], parentId: string | null, beforeId: string | null) => void;
+  storageKey: string;
 }) {
   const forest = useMemo(() => buildForest(tasks), [tasks]);
   const widthOf = (key: string) => columnWidth(key, nameWidth, widths);
-  const [zoom, setZoom] = useState<"fit" | "month" | "custom">("fit");
-  const [customStart, setCustomStart] = useState<string | null>(null);
-  const [customEnd, setCustomEnd] = useState<string | null>(null);
+  const [ganttView, setGanttView] = useStoredGanttView(storageKey);
+  const zoom = ganttView.zoom;
+  const customStart = ganttView.customStart;
+  const customEnd = ganttView.customEnd;
   const [viewport, setViewport] = useState(1100);
   const [drag, setDrag] = useState<Drag | null>(null);
   const scrollerRef = useRef<HTMLDivElement>(null);
@@ -97,6 +102,15 @@ export function GanttChart({
     }
     return autoRange;
   }, [autoRange, customEnd, customStart, zoom]);
+
+  useEffect(() => {
+    if (zoom !== "custom" || (customStart && customEnd)) return;
+    setGanttView((current) => ({
+      zoom: "custom",
+      customStart: current.customStart ?? autoRange.start,
+      customEnd: current.customEnd ?? autoRange.end,
+    }));
+  }, [autoRange.end, autoRange.start, customEnd, customStart, setGanttView, zoom]);
 
   useEffect(() => {
     const el = scrollerRef.current;
@@ -192,24 +206,34 @@ export function GanttChart({
     el.scrollLeft = Math.max(0, x - el.clientWidth * 0.7);
   }
 
+  function setZoom(next: GanttZoom) {
+    setGanttView((current) => ({ ...current, zoom: next }));
+  }
+
   function openCustom() {
-    setZoom("custom");
-    if (!customStart || !customEnd) {
-      setCustomStart(autoRange.start);
-      setCustomEnd(autoRange.end);
-    }
+    setGanttView((current) => ({
+      zoom: "custom",
+      customStart: current.customStart ?? autoRange.start,
+      customEnd: current.customEnd ?? autoRange.end,
+    }));
   }
 
   function pickCustomStart(iso: string | null) {
     if (!iso) return;
-    setCustomStart(iso);
-    if (customEnd && iso > customEnd) setCustomEnd(iso);
+    setGanttView((current) => ({
+      ...current,
+      customStart: iso,
+      customEnd: current.customEnd && iso > current.customEnd ? iso : current.customEnd,
+    }));
   }
 
   function pickCustomEnd(iso: string | null) {
     if (!iso) return;
-    setCustomEnd(iso);
-    if (customStart && iso < customStart) setCustomStart(iso);
+    setGanttView((current) => ({
+      ...current,
+      customEnd: iso,
+      customStart: current.customStart && iso < current.customStart ? iso : current.customStart,
+    }));
   }
 
   return (

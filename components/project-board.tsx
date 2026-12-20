@@ -391,7 +391,7 @@ export function ProjectBoard({
       {error ? <div className="bg-red-50 px-3 py-1 text-sm text-red-700">{error}</div> : null}
       <div className="min-h-0 flex-1">
         {view === "gantt" ? (
-          <GanttChart {...gridProps} dependencies={dependencies} columns={columns.gantt} />
+          <GanttChart {...gridProps} dependencies={dependencies} columns={columns.gantt} storageKey={`planner-gantt:${storageUser || "local"}:${projectId}`} />
         ) : null}
         {view === "calendar" ? <MonthCalendar tasks={items} /> : null}
         {view === "list" ? <TaskSheet {...gridProps} columns={columns.list} /> : null}
