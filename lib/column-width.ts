@@ -11,6 +11,7 @@ const COLUMN_WIDTH: Record<string, number> = {
   project: 180,
   start: 92,
   end: 92,
+  days: 64,
   status: 112,
   priority: 110,
   urgent: 148,

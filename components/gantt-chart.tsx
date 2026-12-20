@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { DateCell } from "@/components/date-cell";
 import { TaskNameCell } from "@/components/task-name-cell";
-import { daysBetween, datesAfterPick, formatRu, monthEnd, monthLabel, monthStart, shiftDate, todayIso } from "@/lib/dates";
+import { daysBetween, datesAfterPick, formatDays, formatRu, monthEnd, monthLabel, monthStart, shiftDate, todayIso } from "@/lib/dates";
 import { buildForest, descendantLeaves, flatten, type TaskNode } from "@/lib/tree";
 import { COLUMN_LABELS, type Dependency, type ScheduleUpdate, type TaskRecord } from "@/lib/types";
 import { NameResizeHandle } from "@/components/name-resize-handle";
@@ -537,6 +537,7 @@ function DateValue({
 function cellText(row: TaskNode, key: string): string {
   if (key === "start") return formatRu(row.rollupStart);
   if (key === "end") return formatRu(row.rollupEnd);
+  if (key === "days") return formatDays(row.rollupStart, row.rollupEnd);
   if (key === "status") return row.status ?? "";
   if (key === "priority") return row.priority ?? "";
   if (key === "urgent") return urgentLabel(row.urgent);
@@ -549,7 +550,7 @@ function cellText(row: TaskNode, key: string): string {
 }
 
 function centeredColumn(key: string) {
-  return key === "start" || key === "end" || key === "status" || key === "urgent" || key === "important";
+  return key === "start" || key === "end" || key === "days" || key === "status" || key === "urgent" || key === "important";
 }
 
 function markerClass(marker: Marker | null, id: string) {

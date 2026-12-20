@@ -12,6 +12,20 @@ export function daysBetween(start: string, end: string): number {
   return Math.round(ms / 86_400_000);
 }
 
+export function durationDays(startDate: string | null, endDate: string | null): number | null {
+  const start = startDate || endDate;
+  const end = endDate || startDate;
+  if (!start || !end) return null;
+  const from = start <= end ? start : end;
+  const to = start <= end ? end : start;
+  return daysBetween(from, to) + 1;
+}
+
+export function formatDays(startDate: string | null, endDate: string | null): string {
+  const days = durationDays(startDate, endDate);
+  return days == null ? "" : String(days);
+}
+
 export function formatRu(iso: string | null): string {
   if (!iso) return "";
   const [y, m, d] = iso.split("-");

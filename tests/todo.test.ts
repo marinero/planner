@@ -103,6 +103,13 @@ describe("todo aggregation", () => {
     expect(overdueDays({ kind: "milestone", startDate: "2026-12-19", endDate: "2026-12-19" }, today)).toBe(0);
     expect(overdueDays({ kind: "task", startDate: null, endDate: null }, today)).toBe(0);
   });
+
+  it("shows Days as the inclusive length of the task", () => {
+    expect(todoCatalog([item({ id: "1", name: "A" })])).toContain("days");
+    expect(todoCellText(item({ id: "1", name: "Vacation", startDate: "2026-07-01", endDate: "2026-07-14" }), "days", today)).toBe("14");
+    expect(todoCellText(item({ id: "2", name: "Milestone", kind: "milestone", startDate: "2026-07-01", endDate: "2026-07-01" }), "days", today)).toBe("1");
+    expect(todoCellText(item({ id: "3", name: "Open" }), "days", today)).toBe("");
+  });
 });
 
 describe("todo assignee filter", () => {

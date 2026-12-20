@@ -74,6 +74,7 @@ export const COLUMN_LABELS: Record<string, string> = {
   name: "Название",
   start: "Начало",
   end: "Конец",
+  days: "Days",
   status: "Статус",
   priority: "Приоритет",
   urgent: "Срочность",

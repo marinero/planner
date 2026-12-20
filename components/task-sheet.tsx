@@ -3,7 +3,7 @@
 import { useMemo } from "react";
 import { DateCell } from "@/components/date-cell";
 import { TaskNameCell } from "@/components/task-name-cell";
-import { datesAfterPick, formatRu } from "@/lib/dates";
+import { datesAfterPick, formatDays, formatRu } from "@/lib/dates";
 import { buildForest, flatten, type TaskNode } from "@/lib/tree";
 import { COLUMN_LABELS, type ScheduleUpdate, type TaskRecord } from "@/lib/types";
 import { NameResizeHandle } from "@/components/name-resize-handle";
@@ -149,7 +149,7 @@ function SheetDate({
 }
 
 function centeredColumn(key: string) {
-  return key === "start" || key === "end" || key === "status" || key === "urgent" || key === "important";
+  return key === "start" || key === "end" || key === "days" || key === "status" || key === "urgent" || key === "important";
 }
 
 function markerClass(marker: Marker | null, id: string) {
@@ -169,6 +169,7 @@ function toggle(id: string, setCollapsed: React.Dispatch<React.SetStateAction<Se
 function cellText(row: TaskNode, key: string): string {
   if (key === "start") return formatRu(row.rollupStart);
   if (key === "end") return formatRu(row.rollupEnd);
+  if (key === "days") return formatDays(row.rollupStart, row.rollupEnd);
   if (key === "status") return row.status ?? "";
   if (key === "priority") return row.priority ?? "";
   if (key === "urgent") return urgentLabel(row.urgent);
