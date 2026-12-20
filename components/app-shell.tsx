@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { PlusMenu } from "@/components/add-task-control";
+import { ProjectMoveDialog } from "@/components/project-move-dialog";
 import { SpaceMembersDialog } from "@/components/space-members";
 import { TeamsBlock } from "@/components/teams-block";
 import { UserManagementDialog } from "@/components/user-management";
@@ -55,6 +56,7 @@ export function AppShell({
   const [spaceName, setSpaceName] = useState("");
   const [projectDraft, setProjectDraft] = useState<{ spaceId: string; name: string } | null>(null);
   const [membersSpace, setMembersSpace] = useState<NavSpace | null>(null);
+  const [movingProject, setMovingProject] = useState<{ spaceId: string; project: { id: string; name: string } } | null>(null);
   const [manageUsers, setManageUsers] = useState<{ userId?: string } | null>(null);
   const [error, setError] = useState("");
   const menuRef = useRef<HTMLDivElement>(null);
@@ -147,7 +149,7 @@ export function AppShell({
   function openProjectMenu(spaceId: string, projectId: string, x: number, y: number) {
     const space = spaces.find((item) => item.id === spaceId);
     if (!space?.canManage) return;
-    setMenu({ kind: "project", spaceId, projectId, ...placeMenu(x, y, 76) });
+    setMenu({ kind: "project", spaceId, projectId, ...placeMenu(x, y, 108) });
   }
 
   async function submitSpace(event: React.FormEvent) {
@@ -284,6 +286,42 @@ export function AppShell({
       return;
     }
     setError("");
+    router.refresh();
+  }
+
+  function afterProjectMoved(result: { kind: "space"; spaceId: string } | { kind: "task"; projectId: string }) {
+    const source = movingProject;
+    setMovingProject(null);
+    if (!source) return;
+    if (result.kind === "space") {
+      setSpaces((current) => {
+        const project = current.flatMap((space) => space.projects).find((item) => item.id === source.project.id);
+        if (!project) return current;
+        return current.map((space) => {
+          if (space.id === source.spaceId) return { ...space, projects: space.projects.filter((item) => item.id !== project.id) };
+          if (space.id === result.spaceId) return { ...space, projects: [...space.projects, project] };
+          return space;
+        });
+      });
+      setCollapsed((current) => {
+        const next = new Set(current);
+        next.delete(result.spaceId);
+        return next;
+      });
+      setError("");
+      router.refresh();
+      return;
+    }
+    setSpaces((current) =>
+      current.map((space) =>
+        space.id === source.spaceId ? { ...space, projects: space.projects.filter((item) => item.id !== source.project.id) } : space,
+      ),
+    );
+    setError("");
+    if (source.project.id === currentProjectId) {
+      sessionStorage.setItem(lastProjectKey, result.projectId);
+      router.push(`/projects/${result.projectId}`);
+    }
     router.refresh();
   }
 
@@ -619,12 +657,31 @@ export function AppShell({
           </button>
           <button
             type="button"
+            className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm hover:bg-stone-100"
+            onClick={() => {
+              setMovingProject({ spaceId: menu.spaceId, project: { id: menuProject.id, name: menuProject.name } });
+              setMenu(null);
+            }}
+          >
+            Переместить
+          </button>
+          <button
+            type="button"
             className="block w-full cursor-pointer px-3 py-1.5 text-left text-sm text-red-700 hover:bg-stone-100"
             onClick={() => void removeProject(menu.spaceId, menuProject)}
           >
             Удалить
           </button>
         </div>
+      ) : null}
+      {movingProject ? (
+        <ProjectMoveDialog
+          project={movingProject.project}
+          spaceId={movingProject.spaceId}
+          nav={spaces}
+          onClose={() => setMovingProject(null)}
+          onMoved={afterProjectMoved}
+        />
       ) : null}
       {membersSpace ? <SpaceMembersDialog space={membersSpace} users={users} onClose={() => setMembersSpace(null)} /> : null}
       {manageUsers ? (

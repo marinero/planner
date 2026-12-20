@@ -373,6 +373,89 @@ export async function deleteProject(id: string): Promise<boolean> {
   return (result.rowCount ?? 0) > 0;
 }
 
+export async function moveProjectToSpace(projectId: string, spaceId: string): Promise<boolean> {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const project = await client.query<{ space_id: string }>("SELECT space_id FROM projects WHERE id = $1", [projectId]);
+    if (!project.rows[0]) throw new Error("project");
+    if (project.rows[0].space_id === spaceId) {
+      await client.query("COMMIT");
+      return true;
+    }
+    const space = await client.query("SELECT id FROM spaces WHERE id = $1", [spaceId]);
+    if (!space.rows[0]) throw new Error("space");
+    const order = await client.query<{ next: number }>(
+      "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM projects WHERE space_id = $1",
+      [spaceId],
+    );
+    await client.query("UPDATE projects SET space_id = $2, sort_order = $3 WHERE id = $1", [
+      projectId,
+      spaceId,
+      order.rows[0]?.next ?? 1,
+    ]);
+    await client.query("COMMIT");
+    return true;
+  } catch {
+    await client.query("ROLLBACK");
+    return false;
+  } finally {
+    client.release();
+  }
+}
+
+export async function convertProjectToGroupTask(
+  projectId: string,
+  targetProjectId: string,
+  parentId: string | null,
+): Promise<{ taskId: string } | null> {
+  if (projectId === targetProjectId) return null;
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const source = await client.query<{ name: string }>("SELECT name FROM projects WHERE id = $1", [projectId]);
+    if (!source.rows[0]) throw new Error("source");
+    const target = await client.query("SELECT id FROM projects WHERE id = $1", [targetProjectId]);
+    if (!target.rows[0]) throw new Error("target");
+    if (parentId) {
+      const parent = await client.query("SELECT id FROM tasks WHERE id = $1 AND project_id = $2 AND archived = false", [
+        parentId,
+        targetProjectId,
+      ]);
+      if (!parent.rows[0]) throw new Error("parent");
+    }
+    const order = await client.query<{ next: number }>(
+      "SELECT COALESCE(MAX(sort_order), 0) + 1 AS next FROM tasks WHERE project_id = $1 AND parent_id IS NOT DISTINCT FROM $2",
+      [targetProjectId, parentId],
+    );
+    const inserted = await client.query<{ id: string }>(
+      `INSERT INTO tasks (project_id, parent_id, kind, name, status, sort_order)
+       VALUES ($1, $2, 'task', $3, 'to do', $4)
+       RETURNING id`,
+      [targetProjectId, parentId, source.rows[0].name, order.rows[0]?.next ?? 1],
+    );
+    const taskId = inserted.rows[0].id;
+    await client.query(
+      `UPDATE tasks
+       SET project_id = $2,
+           parent_id = CASE WHEN parent_id IS NULL THEN $3 ELSE parent_id END,
+           updated_at = now()
+       WHERE project_id = $1`,
+      [projectId, targetProjectId, taskId],
+    );
+    await client.query("UPDATE dependencies SET project_id = $2 WHERE project_id = $1", [projectId, targetProjectId]);
+    const removed = await client.query("DELETE FROM projects WHERE id = $1", [projectId]);
+    if ((removed.rowCount ?? 0) === 0) throw new Error("delete");
+    await client.query("COMMIT");
+    return { taskId };
+  } catch {
+    await client.query("ROLLBACK");
+    return null;
+  } finally {
+    client.release();
+  }
+}
+
 export async function createProject(spaceId: string, name: string): Promise<{ id: string; name: string } | null> {
   const space = await pool.query("SELECT id FROM spaces WHERE id = $1", [spaceId]);
   if (!space.rows[0]) return null;
