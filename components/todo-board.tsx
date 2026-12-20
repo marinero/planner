@@ -14,8 +14,10 @@ import { formatRu, todayIso } from "@/lib/dates";
 import { importantLabel, urgentLabel } from "@/lib/eisenhower";
 import {
   assigneeNames,
+  excludedTodoSpaces,
   filterAndSortTodoItems,
   normalizeTodoColumns,
+  selectedTodoSpaces,
   overdueDays,
   TODO_COLUMN_LABELS,
   TODO_DEFAULT_COLUMNS,
@@ -47,12 +49,15 @@ export function TodoBoard({
   const catalog = useMemo(() => todoCatalog(items), [items]);
   const spaceIdsKey = spaces.map((space) => space.id).join("|");
   const spaceIds = useMemo(() => (spaceIdsKey ? spaceIdsKey.split("|") : []), [spaceIdsKey]);
+  const projectIdsKey = spaces.flatMap((space) => space.projects.map((project) => project.id)).join("|");
+  const projectIds = useMemo(() => (projectIdsKey ? projectIdsKey.split("|") : []), [projectIdsKey]);
   const [columns, setColumns] = useState(TODO_DEFAULT_COLUMNS);
   const [columnsOpen, setColumnsOpen] = useState(false);
   const [spacesOpen, setSpacesOpen] = useState(false);
   const [assignee, setAssignee] = useState<TodoAssigneeFilter>(currentUser ? "me" : "any");
   const [sortKey, setSortKey] = useState("start");
   const [selectedSpaceIds, setSelectedSpaceIds] = useState(spaceIds);
+  const [selectedProjectIds, setSelectedProjectIds] = useState(projectIds);
   const [hydrated, setHydrated] = useState(false);
   const [widths, setColumnWidth] = useStoredWidths(`${storagePrefix}:widths`);
   const today = todayIso();
@@ -62,8 +67,9 @@ export function TodoBoard({
     setAssignee(readAssignee(`${storagePrefix}:assignee`, currentUser, users));
     setSortKey(readSort(`${storagePrefix}:sort`));
     setSelectedSpaceIds(readSelectedSpaces(`${storagePrefix}:spaces-excluded`, spaceIds));
+    setSelectedProjectIds(readSelectedSpaces(`${storagePrefix}:projects-excluded`, projectIds));
     setHydrated(true);
-  }, [catalog, currentUser, spaceIds, storagePrefix, users]);
+  }, [catalog, currentUser, projectIds, spaceIds, storagePrefix, users]);
 
   const visibleColumns = normalizeTodoColumns(columns, catalog);
   const visibleColumnsKey = visibleColumns.join("|");
@@ -75,18 +81,29 @@ export function TodoBoard({
     localStorage.setItem(`${storagePrefix}:sort`, sortKey);
     localStorage.setItem(
       `${storagePrefix}:spaces-excluded`,
-      JSON.stringify(spaceIds.filter((id) => !selectedSpaceIds.includes(id))),
+      JSON.stringify(excludedTodoSpaces(spaceIds, selectedSpaceIds)),
     );
-  }, [assignee, hydrated, selectedSpaceIds, sortKey, spaceIds, storagePrefix, visibleColumnsKey]);
+    localStorage.setItem(
+      `${storagePrefix}:projects-excluded`,
+      JSON.stringify(excludedTodoSpaces(projectIds, selectedProjectIds)),
+    );
+  }, [assignee, hydrated, projectIds, selectedProjectIds, selectedSpaceIds, sortKey, spaceIds, storagePrefix, visibleColumnsKey]);
   const activeSort = visibleColumns.includes(sortKey) ? sortKey : visibleColumns.includes("start") ? "start" : visibleColumns[0];
   const rows = useMemo(
-    () => filterAndSortTodoItems(items, assignee, activeSort, currentUser, users, teams, today, selectedSpaceIds),
-    [activeSort, assignee, currentUser, items, selectedSpaceIds, teams, today, users],
+    () => filterAndSortTodoItems(items, assignee, activeSort, currentUser, users, teams, today, selectedSpaceIds, selectedProjectIds),
+    [activeSort, assignee, currentUser, items, selectedProjectIds, selectedSpaceIds, teams, today, users],
   );
   const fitted = useFittedWidths(
     visibleColumns,
     TODO_COLUMN_LABELS,
-    (key) => (key === "space" ? rows.map((row) => row.spaceName) : key === "assignees" ? rows.map((row) => assigneeNames(row).join(", ")) : []),
+    (key) =>
+      key === "space"
+        ? rows.map((row) => row.spaceName)
+        : key === "project"
+          ? rows.map((row) => row.projectName)
+          : key === "assignees"
+            ? rows.map((row) => assigneeNames(row).join(", "))
+            : [],
     widths,
   );
   const widthOf = (key: string) => columnWidth(key, widths.name ?? 320, widths, fitted);
@@ -134,7 +151,9 @@ export function TodoBoard({
           onClick={() => setSpacesOpen(true)}
           className="rounded-md border border-stone-300 px-2 py-1 text-sm text-stone-800"
         >
-          {selectedSpaceIds.length === spaces.length ? "Spaces" : `Spaces · ${selectedSpaceIds.length}`}
+          {selectedSpaceIds.length === spaces.length && selectedProjectIds.length === projectIds.length
+            ? "Spaces & Projects"
+            : `Spaces & Projects · ${selectedProjectIds.length}`}
         </button>
         <div className="relative ml-auto">
           <button
@@ -186,7 +205,7 @@ export function TodoBoard({
                 {visibleColumns.map((key) => (
                   <td
                     key={key}
-                    className={`py-1 ${key === "name" || key === "space" ? "overflow-hidden px-2" : "px-1"} ${centeredColumn(key) ? "text-center" : ""}`}
+                    className={`py-1 ${key === "name" || key === "space" || key === "project" ? "overflow-hidden px-2" : "px-1"} ${centeredColumn(key) ? "text-center" : ""}`}
                     style={{ width: widthOf(key), maxWidth: widthOf(key) }}
                   >
                     <TodoCell row={row} column={key} today={today} />
@@ -201,8 +220,12 @@ export function TodoBoard({
       {spacesOpen ? (
         <SpaceFilterDialog
           spaces={spaces}
-          selectedIds={selectedSpaceIds}
-          onChange={setSelectedSpaceIds}
+          selectedSpaceIds={selectedSpaceIds}
+          selectedProjectIds={selectedProjectIds}
+          onChange={({ spaceIds: nextSpaceIds, projectIds: nextProjectIds }) => {
+            setSelectedSpaceIds(nextSpaceIds);
+            setSelectedProjectIds(nextProjectIds);
+          }}
           onClose={() => setSpacesOpen(false)}
         />
       ) : null}
@@ -212,6 +235,7 @@ export function TodoBoard({
 
 function TodoCell({ row, column, today }: { row: TodoItem; column: string; today: string }) {
   if (column === "space") return <span className="block truncate" title={row.spaceName}>{row.spaceName}</span>;
+  if (column === "project") return <span className="block truncate" title={row.projectName}>{row.projectName}</span>;
   if (column === "name") {
     return (
       <span className="flex min-w-0 items-center gap-1">
@@ -280,10 +304,7 @@ function readSelectedSpaces(key: string, spaceIds: string[]) {
   try {
     const raw = localStorage.getItem(key);
     if (!raw) return spaceIds;
-    const parsed = JSON.parse(raw) as unknown;
-    if (!Array.isArray(parsed) || parsed.some((item) => typeof item !== "string")) return spaceIds;
-    const excluded = new Set(parsed);
-    return spaceIds.filter((id) => !excluded.has(id));
+    return selectedTodoSpaces(spaceIds, JSON.parse(raw) as unknown);
   } catch {
     return spaceIds;
   }

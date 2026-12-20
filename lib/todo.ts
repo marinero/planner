@@ -3,10 +3,11 @@ import { importantLabel, urgentLabel } from "./eisenhower";
 import { isCanceledStatus, isCompletedStatus, statusPaint } from "./status";
 import type { DirectoryUser, NavTeam, TaskRecord } from "./types";
 
-export const TODO_DEFAULT_COLUMNS = ["space", "name", "start", "end", "status", "assignees", "overdue"];
-export const TODO_LOCKED_COLUMNS = ["space", "name"];
+export const TODO_DEFAULT_COLUMNS = ["space", "project", "name", "start", "end", "status", "assignees", "overdue"];
+export const TODO_LOCKED_COLUMNS = ["space", "project", "name"];
 export const TODO_BASE_COLUMNS = [
   "space",
+  "project",
   "name",
   "start",
   "end",
@@ -22,6 +23,7 @@ export const TODO_BASE_COLUMNS = [
 
 export const TODO_COLUMN_LABELS: Record<string, string> = {
   space: "Space",
+  project: "Проект",
   name: "Название",
   start: "Начало",
   end: "Конец",
@@ -103,12 +105,28 @@ export function itemAssignedToUser(
   if (item.assigneeUserIds.includes(user.id)) return true;
   const memberTeamIds = new Set(teams.filter((team) => team.members.some((member) => member.id === user.id)).map((team) => team.id));
   if (item.assigneeTeamIds.some((teamId) => memberTeamIds.has(teamId))) return true;
+  if (item.assigneeUserIds.length > 0 || item.assigneeTeamIds.length > 0) return false;
   return assigneeNames(item).some((name) => namesMatch(name, user.name) || namesMatch(name, user.email));
 }
 
 export function matchesSpaceFilter(item: Pick<TodoItem, "spaceId">, selectedSpaceIds: string[] | null) {
   if (selectedSpaceIds == null) return true;
   return selectedSpaceIds.includes(item.spaceId);
+}
+
+export function matchesProjectFilter(item: Pick<TodoItem, "projectId">, selectedProjectIds: string[] | null) {
+  if (selectedProjectIds == null) return true;
+  return selectedProjectIds.includes(item.projectId);
+}
+
+export function selectedTodoSpaces(spaceIds: string[], excluded: unknown) {
+  if (!Array.isArray(excluded) || excluded.some((item) => typeof item !== "string")) return spaceIds;
+  const skip = new Set(excluded);
+  return spaceIds.filter((id) => !skip.has(id));
+}
+
+export function excludedTodoSpaces(spaceIds: string[], selectedIds: string[]) {
+  return spaceIds.filter((id) => !selectedIds.includes(id));
 }
 
 export function matchesAssigneeFilter(
@@ -128,6 +146,7 @@ export function matchesAssigneeFilter(
 
 export function todoCellText(item: TodoItem, key: string, today: string) {
   if (key === "space") return item.spaceName;
+  if (key === "project") return item.projectName;
   if (key === "name") return item.name;
   if (key === "start") return item.startDate ?? "";
   if (key === "end") return (item.kind === "milestone" ? item.endDate || item.startDate : item.endDate) ?? "";
@@ -178,13 +197,15 @@ export function filterAndSortTodoItems(
   teams: NavTeam[],
   today: string,
   selectedSpaceIds: string[] | null = null,
+  selectedProjectIds: string[] | null = null,
 ) {
   return items
     .filter(
       (item) =>
         isOpenTodoStatus(item.status) &&
         matchesAssigneeFilter(item, filter, currentUser, users, teams) &&
-        matchesSpaceFilter(item, selectedSpaceIds),
+        matchesSpaceFilter(item, selectedSpaceIds) &&
+        matchesProjectFilter(item, selectedProjectIds),
     )
     .sort((left, right) => compareTodoItems(left, right, sortKey, today));
 }

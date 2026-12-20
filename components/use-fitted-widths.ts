@@ -1,7 +1,7 @@
 "use client";
 
 import { useLayoutEffect, useState } from "react";
-import { fitContentWidths, type ColumnWidths } from "@/lib/column-width";
+import { fitContentWidths, isFitContentColumn, type ColumnWidths } from "@/lib/column-width";
 
 export function useFittedWidths(
   columns: string[],
@@ -11,9 +11,12 @@ export function useFittedWidths(
 ) {
   const [fitted, setFitted] = useState<ColumnWidths>({});
   const columnsKey = columns.join("|");
-  const storedKey = `${stored.space ?? ""}:${stored.assignees ?? ""}`;
+  const storedKey = columns
+    .filter(isFitContentColumn)
+    .map((key) => stored[key] ?? "")
+    .join(":");
   const valuesKey = columns
-    .filter((key) => key === "space" || key === "assignees")
+    .filter(isFitContentColumn)
     .map((key) => valuesFor(key).join("\n"))
     .join("|");
 

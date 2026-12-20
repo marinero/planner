@@ -174,16 +174,35 @@ export async function getTodoItems(spaceIds: string[]): Promise<TodoItem[]> {
     assigneeTeamIds: [] as string[],
   }));
   if (items.length === 0) return [];
-  const links = await pool.query<{ task_id: string; kind: "user" | "team"; user_id: string | null; team_id: string | null }>(
-    `SELECT task_id, kind, user_id, team_id FROM task_assignees WHERE task_id = ANY($1::uuid[])`,
+  const links = await pool.query<{
+    task_id: string;
+    kind: "user" | "team";
+    user_id: string | null;
+    team_id: string | null;
+    name: string | null;
+  }>(
+    `SELECT a.task_id, a.kind, a.user_id, a.team_id, COALESCE(u.name, tm.name) AS name
+     FROM task_assignees a
+     LEFT JOIN users u ON u.id = a.user_id
+     LEFT JOIN teams tm ON tm.id = a.team_id
+     WHERE a.task_id = ANY($1::uuid[])`,
     [items.map((item) => item.id)],
   );
   const byId = new Map(items.map((item) => [item.id, item]));
+  const linkedNames = new Map<string, string[]>();
   for (const link of links.rows) {
     const item = byId.get(link.task_id);
     if (!item) continue;
     if (link.kind === "user" && link.user_id) item.assigneeUserIds.push(link.user_id);
     if (link.kind === "team" && link.team_id) item.assigneeTeamIds.push(link.team_id);
+    if (!link.name) continue;
+    const names = linkedNames.get(link.task_id) ?? [];
+    names.push(link.name);
+    linkedNames.set(link.task_id, names);
+  }
+  for (const item of items) {
+    const names = linkedNames.get(item.id);
+    if (names?.length) item.assignees = names.map((name) => ({ name }));
   }
   return items;
 }

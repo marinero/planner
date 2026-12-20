@@ -167,46 +167,48 @@ export function TaskDocument({
   return (
     <div className="h-full overflow-auto bg-white">
       <div className="mx-auto max-w-4xl px-6 py-6">
-        <Link href={`/projects/${task.projectId}`} className="text-sm text-stone-500 hover:underline">
+        <Link href={`/projects/${task.projectId}`} className="block w-fit text-sm text-stone-500 hover:underline">
           ← К проекту
         </Link>
-        {canEdit && editingName ? (
-          <form
-            className="mt-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              void saveName();
-            }}
-          >
-            <input
-              autoFocus
-              value={nameDraft}
-              onChange={(event) => setNameDraft(event.target.value)}
-              onBlur={() => {
-                if (skipNameBlur.current) {
-                  skipNameBlur.current = false;
-                  return;
-                }
+        <div className="mt-3 flex min-h-8 w-full items-center rounded-md bg-stone-100 px-2.5 py-1" title={name}>
+          {canEdit && editingName ? (
+            <form
+              className="min-w-0 flex-1"
+              onSubmit={(event) => {
+                event.preventDefault();
                 void saveName();
               }}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") {
-                  skipNameBlur.current = true;
-                  setNameDraft(name);
-                  setEditingName(false);
-                }
-              }}
-              aria-label="Название"
-              className="w-full rounded-md border border-stone-300 px-2 py-1 text-3xl font-semibold"
-            />
-          </form>
-        ) : canEdit ? (
-          <button type="button" onClick={() => { setNameDraft(name); setEditingName(true); }} className="mt-3 text-left text-3xl font-semibold hover:underline">
-            {name}
-          </button>
-        ) : (
-          <h2 className="mt-3 text-3xl font-semibold">{name}</h2>
-        )}
+            >
+              <input
+                autoFocus
+                value={nameDraft}
+                onChange={(event) => setNameDraft(event.target.value)}
+                onBlur={() => {
+                  if (skipNameBlur.current) {
+                    skipNameBlur.current = false;
+                    return;
+                  }
+                  void saveName();
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Escape") {
+                    skipNameBlur.current = true;
+                    setNameDraft(name);
+                    setEditingName(false);
+                  }
+                }}
+                aria-label="Название"
+                className="w-full bg-transparent text-base font-semibold outline-none"
+              />
+            </form>
+          ) : canEdit ? (
+            <button type="button" onClick={() => { setNameDraft(name); setEditingName(true); }} className="min-w-0 flex-1 truncate text-left text-base font-semibold hover:underline">
+              {name}
+            </button>
+          ) : (
+            <h2 className="min-w-0 flex-1 truncate text-base font-semibold">{name}</h2>
+          )}
+        </div>
         <dl className="mt-4 grid grid-cols-2 gap-x-6 gap-y-2 text-sm md:grid-cols-3">
           <div>
             <dt className="text-xs text-stone-500">Тип</dt>

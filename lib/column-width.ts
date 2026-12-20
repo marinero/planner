@@ -8,6 +8,7 @@ export type ColumnWidths = Record<string, number>;
 
 const COLUMN_WIDTH: Record<string, number> = {
   space: 180,
+  project: 180,
   start: 92,
   end: 92,
   status: 112,
@@ -44,7 +45,7 @@ export function columnWidth(key: string, nameWidth: number, widths: ColumnWidths
 }
 
 export function isFitContentColumn(key: string) {
-  return key === "space" || key === "assignees";
+  return key === "space" || key === "project" || key === "assignees";
 }
 
 const CELL_FONT = '14px ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif';
@@ -66,7 +67,7 @@ export function contentColumnWidth(
   values: string[],
   measure: (text: string, font: string) => number = measureTextWidth,
 ) {
-  const pad = (key === "space" || key === "name" ? 16 : 8) + 10;
+  const pad = (key === "space" || key === "project" || key === "name" ? 16 : 8) + 10;
   let widest = measure(header, HEADER_FONT);
   for (const value of values) {
     if (!value) continue;

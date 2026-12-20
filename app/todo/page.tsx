@@ -31,7 +31,11 @@ export default async function TodoPage() {
         items={items}
         users={users}
         teams={teams}
-        spaces={nav.map((space) => ({ id: space.id, name: space.name }))}
+        spaces={nav.map((space) => ({
+          id: space.id,
+          name: space.name,
+          projects: space.projects.map((project) => ({ id: project.id, name: project.name })),
+        }))}
         currentUser={currentUser}
         storageUser={account?.email}
       />
