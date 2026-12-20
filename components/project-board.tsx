@@ -59,6 +59,10 @@ export function ProjectBoard({
   const anchor = useRef<string | null>(null);
   const [error, setError] = useState("");
   const appliedStructure = useRef<string | null>(null);
+  const itemsRef = useRef(items);
+  const scheduleSeq = useRef(0);
+  const scheduleChain = useRef(Promise.resolve());
+  itemsRef.current = items;
 
   useEffect(() => {
     const next = structureStamp(tasks);
@@ -87,26 +91,39 @@ export function ProjectBoard({
   const gridView = view === "gantt" || view === "list";
   const activeColumns = gridView ? columns[view] : [];
 
-  async function onSchedule(updates: ScheduleUpdate[]) {
-    if (!canEdit) return;
-    const previous = items;
+  function onSchedule(updates: ScheduleUpdate[]) {
+    if (!canEdit || updates.length === 0) return;
+    const seq = ++scheduleSeq.current;
+    const previous = new Map(
+      itemsRef.current
+        .filter((task) => updates.some((update) => update.id === task.id))
+        .map((task) => [task.id, { startDate: task.startDate, endDate: task.endDate }]),
+    );
     setItems((current) =>
       current.map((task) => {
         const update = updates.find((item) => item.id === task.id);
         return update ? { ...task, startDate: update.startDate, endDate: update.endDate } : task;
       }),
     );
-    const response = await fetch(`/api/projects/${projectId}/schedule`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ updates }),
+    scheduleChain.current = scheduleChain.current.catch(() => undefined).then(async () => {
+      const response = await fetch(`/api/projects/${projectId}/schedule`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ updates }),
+      });
+      if (seq !== scheduleSeq.current) return;
+      if (!response.ok) {
+        setItems((current) =>
+          current.map((task) => {
+            const before = previous.get(task.id);
+            return before ? { ...task, startDate: before.startDate, endDate: before.endDate } : task;
+          }),
+        );
+        setError("Не удалось сохранить даты");
+      } else {
+        setError("");
+      }
     });
-    if (!response.ok) {
-      setItems(previous);
-      setError("Не удалось сохранить даты");
-    } else {
-      setError("");
-    }
   }
 
   async function saveColumnList(next: string[]) {

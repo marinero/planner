@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { DateCell } from "@/components/date-cell";
 import { TaskNameCell } from "@/components/task-name-cell";
 import { daysBetween, datesAfterPick, formatDays, formatRu, formatWorkDays, monthEnd, monthLabel, monthStart, shiftDate, todayIso } from "@/lib/dates";
+import { dayDelta, dragUpdates, limitedDragDays, type DragMode } from "@/lib/gantt-drag";
 import { buildForest, descendantLeaves, flatten, formatWorkDaysSpent, type TaskNode } from "@/lib/tree";
 import { COLUMN_LABELS, type Dependency, type ScheduleUpdate, type TaskRecord } from "@/lib/types";
 import { NameResizeHandle } from "@/components/name-resize-handle";
@@ -22,8 +23,8 @@ const ROW_H = 28;
 const HEADER_H = 36;
 
 type Drag =
-  | { mode: "move"; ids: string[]; dx: number }
-  | { mode: "resize"; id: string; dx: number };
+  | { mode: "move"; ids: string[]; days: number }
+  | { mode: "resize"; id: string; edge: "start" | "end"; days: number };
 
 export function GanttChart({
   tasks,
@@ -72,13 +73,16 @@ export function GanttChart({
   const customEnd = ganttView.customEnd;
   const [viewport, setViewport] = useState(1100);
   const [drag, setDrag] = useState<Drag | null>(null);
+  const [fitScale, setFitScale] = useState(0);
   const scrollerRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{
-    mode: "move" | "resize";
+    mode: DragMode;
     ids: string[];
     originX: number;
     dayWidth: number;
     leaves: TaskNode[];
+    pointerId: number;
+    cleanup: () => void;
   } | null>(null);
 
   const rows = useMemo(() => flatten(forest, collapsed), [forest, collapsed]);
@@ -124,7 +128,13 @@ export function GanttChart({
 
   const leftWidth = columns.reduce((sum, key) => sum + widthOf(key), 0);
   const timelineViewport = Math.max(320, viewport - leftWidth);
-  const dayWidth = zoom === "month" ? 16 : Math.max(2.4, timelineViewport / range.days);
+  const autoRangeRef = useRef(autoRange);
+  autoRangeRef.current = autoRange;
+  const fitDayWidth = useMemo(() => {
+    void fitScale;
+    return Math.max(2.4, timelineViewport / Math.max(1, autoRangeRef.current.days));
+  }, [fitScale, timelineViewport]);
+  const dayWidth = zoom === "month" ? 16 : zoom === "fit" ? fitDayWidth : Math.max(2.4, timelineViewport / range.days);
   const timelineWidth = Math.max(timelineViewport, range.days * dayWidth);
 
   const months = useMemo(() => {
@@ -158,46 +168,88 @@ export function GanttChart({
     });
   }
 
-  function beginDrag(event: React.PointerEvent<HTMLElement>, node: TaskNode, mode: "move" | "resize") {
-    if (!canEdit) return;
+  function finishDrag(clientX: number | null) {
+    const current = dragRef.current;
+    if (!current) return;
+    current.cleanup();
+    dragRef.current = null;
+    setDrag(null);
+    document.body.style.cursor = "";
+    document.body.style.userSelect = "";
+    if (clientX == null) return;
+    const raw = dayDelta(clientX - current.originX, current.dayWidth);
+    const days = current.mode === "move" ? raw : limitedDragDays(current.leaves[0], raw, current.mode);
+    const updates = dragUpdates(current.leaves, days, current.mode);
+    if (updates.length > 0) onSchedule(updates);
+  }
+
+  function beginDrag(event: React.PointerEvent<HTMLElement>, node: TaskNode, mode: DragMode) {
+    if (!canEdit || event.button !== 0) return;
     event.preventDefault();
     event.stopPropagation();
+    finishDrag(null);
     const leaves = (node.children.length && mode === "move" ? descendantLeaves(node) : [node]).filter(
       (leaf) => leaf.startDate || leaf.endDate,
     );
     if (leaves.length === 0) return;
     const visualIds = mode === "move" ? collectIds(node) : [node.id];
-    event.currentTarget.setPointerCapture(event.pointerId);
+    const pointerId = event.pointerId;
+    const originX = event.clientX;
+    const onMove = (next: PointerEvent) => {
+      const current = dragRef.current;
+      if (!current || next.pointerId !== pointerId) return;
+      const raw = dayDelta(next.clientX - current.originX, current.dayWidth);
+      const days = current.mode === "move" ? raw : limitedDragDays(current.leaves[0], raw, current.mode);
+      setDrag((prev) => {
+        if (prev && prev.days === days) return prev;
+        return current.mode === "move"
+          ? { mode: "move", ids: current.ids, days }
+          : { mode: "resize", id: current.ids[0], edge: current.mode, days };
+      });
+    };
+    const onUp = (next: PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      finishDrag(next.clientX);
+    };
+    const onCancel = (next: PointerEvent) => {
+      if (next.pointerId !== pointerId) return;
+      finishDrag(null);
+    };
+    const cleanup = () => {
+      window.removeEventListener("pointermove", onMove);
+      window.removeEventListener("pointerup", onUp);
+      window.removeEventListener("pointercancel", onCancel);
+    };
+    window.addEventListener("pointermove", onMove);
+    window.addEventListener("pointerup", onUp);
+    window.addEventListener("pointercancel", onCancel);
+    try {
+      event.currentTarget.setPointerCapture(pointerId);
+    } catch {
+      // Window listeners keep the drag alive if capture is unavailable.
+    }
     dragRef.current = {
       mode,
       ids: visualIds,
-      originX: event.clientX,
+      originX,
       dayWidth,
       leaves,
+      pointerId,
+      cleanup,
     };
-    setDrag(mode === "move" ? { mode, ids: visualIds, dx: 0 } : { mode, id: node.id, dx: 0 });
+    document.body.style.cursor = mode === "move" ? "grabbing" : "ew-resize";
+    document.body.style.userSelect = "none";
+    setDrag(mode === "move" ? { mode, ids: visualIds, days: 0 } : { mode: "resize", id: node.id, edge: mode, days: 0 });
   }
 
-  function moveDrag(event: React.PointerEvent<HTMLElement>) {
-    const current = dragRef.current;
-    if (!current) return;
-    const dx = event.clientX - current.originX;
-    setDrag(current.mode === "move" ? { mode: "move", ids: current.ids, dx } : { mode: "resize", id: current.ids[0], dx });
-  }
-
-  function endDrag(event: React.PointerEvent<HTMLElement>) {
-    const current = dragRef.current;
-    dragRef.current = null;
-    setDrag(null);
-    if (!current) return;
-    const delta = Math.round((event.clientX - current.originX) / current.dayWidth);
-    if (delta === 0) return;
-    const updates: ScheduleUpdate[] =
-      current.mode === "move"
-        ? current.leaves.map((leaf) => shiftLeaf(leaf, delta))
-        : current.leaves.slice(0, 1).map((leaf) => resizeLeaf(leaf, delta));
-    onSchedule(updates);
-  }
+  useEffect(() => {
+    return () => {
+      dragRef.current?.cleanup();
+      dragRef.current = null;
+      document.body.style.cursor = "";
+      document.body.style.userSelect = "";
+    };
+  }, []);
 
   function scrollToday() {
     const el = scrollerRef.current;
@@ -208,6 +260,7 @@ export function GanttChart({
 
   function setZoom(next: GanttZoom) {
     setGanttView((current) => ({ ...current, zoom: next }));
+    if (next === "fit") setFitScale((current) => current + 1);
   }
 
   function openCustom() {
@@ -295,7 +348,7 @@ export function GanttChart({
               ))}
             </div>
           </div>
-          <div className="relative">
+          <div className="relative z-0">
             <div className="pointer-events-none sticky left-0 z-30 h-0" style={{ width: leftWidth }}>
               {columns.map((key, index) => {
                 const edge = columns.slice(0, index + 1).reduce((sum, item) => sum + widthOf(item), 0);
@@ -313,8 +366,14 @@ export function GanttChart({
               })}
             </div>
             {rows.map((row) => {
-              const offset = drag?.mode === "move" && drag.ids.includes(row.id) ? drag.dx : 0;
-              const resize = drag?.mode === "resize" && drag.id === row.id ? drag.dx : 0;
+              const offset =
+                drag?.mode === "move" && drag.ids.includes(row.id)
+                  ? drag.days * dayWidth
+                  : drag?.mode === "resize" && drag.id === row.id && drag.edge === "start"
+                    ? drag.days * dayWidth
+                    : 0;
+              const resize =
+                drag?.mode === "resize" && drag.id === row.id ? (drag.edge === "end" ? drag.days * dayWidth : -drag.days * dayWidth) : 0;
               const mark = markerClass(marker, row.id);
               return (
                 <div key={row.id} data-task-row={row.id} className="group/row flex" style={{ height: ROW_H }}>
@@ -349,7 +408,7 @@ export function GanttChart({
                       </div>
                     ))}
                   </div>
-                  <div className={`relative overflow-hidden border-b border-stone-100 group-hover/row:bg-stone-50 ${mark}`} style={{ width: timelineWidth }}>
+                  <div className={`relative z-0 overflow-hidden border-b border-stone-100 group-hover/row:bg-stone-50 ${mark}`} style={{ width: timelineWidth }}>
                     {row.rollupStart && row.rollupEnd ? (
                       <VisibleBar
                         row={row}
@@ -362,9 +421,8 @@ export function GanttChart({
                         offset={offset}
                         resize={resize}
                         onPointerDown={(event) => beginDrag(event, row, "move")}
-                        onPointerMove={moveDrag}
-                        onPointerUp={endDrag}
-                        onResizeDown={(event) => beginDrag(event, row, "resize")}
+                        onResizeDown={(event, edge) => beginDrag(event, row, edge)}
+                        dragging={Boolean(drag)}
                         canEdit={canEdit}
                       />
                     ) : null}
@@ -417,9 +475,8 @@ function VisibleBar({
   offset,
   resize,
   onPointerDown,
-  onPointerMove,
-  onPointerUp,
   onResizeDown,
+  dragging,
   canEdit,
 }: {
   row: TaskNode;
@@ -432,9 +489,8 @@ function VisibleBar({
   offset: number;
   resize: number;
   onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
-  onPointerMove: (event: React.PointerEvent<HTMLElement>) => void;
-  onPointerUp: (event: React.PointerEvent<HTMLElement>) => void;
-  onResizeDown: (event: React.PointerEvent<HTMLElement>) => void;
+  onResizeDown: (event: React.PointerEvent<HTMLElement>, edge: "start" | "end") => void;
+  dragging: boolean;
   canEdit: boolean;
 }) {
   if (end < rangeStart || start > rangeEnd) return null;
@@ -448,9 +504,8 @@ function VisibleBar({
       left={left}
       width={width}
       onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
       onResizeDown={onResizeDown}
+      dragging={dragging}
       canEdit={canEdit}
     />
   );
@@ -461,49 +516,50 @@ function Bar({
   left,
   width,
   onPointerDown,
-  onPointerMove,
-  onPointerUp,
   onResizeDown,
+  dragging,
   canEdit,
 }: {
   row: TaskNode;
   left: number;
   width: number;
   onPointerDown: (event: React.PointerEvent<HTMLElement>) => void;
-  onPointerMove: (event: React.PointerEvent<HTMLElement>) => void;
-  onPointerUp: (event: React.PointerEvent<HTMLElement>) => void;
-  onResizeDown: (event: React.PointerEvent<HTMLElement>) => void;
+  onResizeDown: (event: React.PointerEvent<HTMLElement>, edge: "start" | "end") => void;
+  dragging: boolean;
   canEdit: boolean;
 }) {
   const summary = row.children.length > 0;
   const color = statusPaint(row.status, row.statusColor).color;
+  const showStartHandle = canEdit && !summary && width >= 28;
   if (row.kind === "milestone") {
     return (
       <button
         type="button"
-        title={row.name}
+        title={dragging ? undefined : row.name}
         onPointerDown={onPointerDown}
-        onPointerMove={onPointerMove}
-        onPointerUp={onPointerUp}
-        className={`absolute top-1/2 z-20 h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white ${canEdit ? "cursor-grab" : ""}`}
+        className={`absolute top-1/2 z-[1] h-3.5 w-3.5 -translate-x-1/2 -translate-y-1/2 rotate-45 border border-white ${canEdit ? "cursor-grab touch-none select-none" : ""}`}
         style={{ left, background: color }}
       />
     );
   }
   return (
     <div
-      title={row.name}
+      title={dragging ? undefined : row.name}
       onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      className={`absolute top-1/2 z-20 -translate-y-1/2 rounded-sm ${canEdit ? "cursor-grab" : ""} ${summary ? "h-2" : "h-5"}`}
+      className={`absolute top-1/2 z-[1] -translate-y-1/2 rounded-sm ${canEdit ? "cursor-grab touch-none select-none" : ""} ${summary ? "h-2" : "h-5"}`}
       style={{ left, width, background: color, border: summary ? `1px solid ${color}` : undefined }}
     >
-      {!summary && width > 72 ? <span className="block truncate px-1 text-[11px] leading-5 text-white">{row.name}</span> : null}
-      {!summary ? (
+      {!summary && width > 72 ? <span className="pointer-events-none block truncate px-1 text-[11px] leading-5 text-white">{row.name}</span> : null}
+      {showStartHandle ? (
         <span
-          onPointerDown={onResizeDown}
-          className="absolute bottom-0 right-0 top-0 w-1.5 cursor-ew-resize"
+          onPointerDown={(event) => onResizeDown(event, "start")}
+          className="absolute bottom-0 left-0 top-0 z-10 w-2 cursor-ew-resize"
+        />
+      ) : null}
+      {canEdit && !summary ? (
+        <span
+          onPointerDown={(event) => onResizeDown(event, "end")}
+          className="absolute bottom-0 right-0 top-0 z-10 w-2 cursor-ew-resize"
         />
       ) : null}
     </div>
@@ -562,23 +618,4 @@ function markerClass(marker: Marker | null, id: string) {
 
 function collectIds(node: TaskNode): string[] {
   return [node.id, ...node.children.flatMap(collectIds)];
-}
-
-function shiftLeaf(leaf: TaskNode, delta: number): ScheduleUpdate {
-  if (leaf.kind === "milestone") {
-    const day = shiftDate(leaf.startDate || leaf.endDate || "", delta);
-    return { id: leaf.id, startDate: day, endDate: day };
-  }
-  return {
-    id: leaf.id,
-    startDate: leaf.startDate ? shiftDate(leaf.startDate, delta) : null,
-    endDate: leaf.endDate ? shiftDate(leaf.endDate, delta) : null,
-  };
-}
-
-function resizeLeaf(leaf: TaskNode, delta: number): ScheduleUpdate {
-  const start = leaf.startDate;
-  const end = leaf.endDate ? shiftDate(leaf.endDate, delta) : start;
-  const nextEnd = start && end && end < start ? start : end;
-  return { id: leaf.id, startDate: start, endDate: nextEnd };
 }
