@@ -1,4 +1,4 @@
-import { daysBetween, durationDays, formatDays } from "./dates";
+import { daysBetween, durationDays, durationWorkDays, formatDays, formatWorkDays } from "./dates";
 import { importantLabel, urgentLabel } from "./eisenhower";
 import { isCanceledStatus, isCompletedStatus, statusPaint } from "./status";
 import type { DirectoryUser, NavTeam, TaskRecord } from "./types";
@@ -12,6 +12,8 @@ export const TODO_BASE_COLUMNS = [
   "start",
   "end",
   "days",
+  "workdays",
+  "wdspent",
   "status",
   "priority",
   "urgent",
@@ -29,6 +31,8 @@ export const TODO_COLUMN_LABELS: Record<string, string> = {
   start: "Начало",
   end: "Конец",
   days: "Days",
+  workdays: "WorkDays",
+  wdspent: "WDSpent",
   status: "Статус",
   priority: "Приоритет",
   urgent: "Срочность",
@@ -153,6 +157,7 @@ export function todoCellText(item: TodoItem, key: string, today: string) {
   if (key === "start") return item.startDate ?? "";
   if (key === "end") return (item.kind === "milestone" ? item.endDate || item.startDate : item.endDate) ?? "";
   if (key === "days") return formatDays(item.startDate, item.kind === "milestone" ? item.endDate || item.startDate : item.endDate);
+  if (key === "workdays" || key === "wdspent") return formatWorkDays(item.startDate, item.kind === "milestone" ? item.endDate || item.startDate : item.endDate);
   if (key === "status") return statusPaint(item.status, item.statusColor).label;
   if (key === "priority") return item.priority ?? "";
   if (key === "urgent") return urgentLabel(item.urgent);
@@ -178,6 +183,14 @@ export function compareTodoItems(left: TodoItem, right: TodoItem, key: string, t
   if (key === "days") {
     const a = durationDays(left.startDate, left.kind === "milestone" ? left.endDate || left.startDate : left.endDate);
     const b = durationDays(right.startDate, right.kind === "milestone" ? right.endDate || right.startDate : right.endDate);
+    if (a == null && b == null) return left.name.localeCompare(right.name, "ru");
+    if (a == null) return 1;
+    if (b == null) return -1;
+    return a - b || left.name.localeCompare(right.name, "ru");
+  }
+  if (key === "workdays" || key === "wdspent") {
+    const a = durationWorkDays(left.startDate, left.kind === "milestone" ? left.endDate || left.startDate : left.endDate);
+    const b = durationWorkDays(right.startDate, right.kind === "milestone" ? right.endDate || right.startDate : right.endDate);
     if (a == null && b == null) return left.name.localeCompare(right.name, "ru");
     if (a == null) return 1;
     if (b == null) return -1;

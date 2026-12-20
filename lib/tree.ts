@@ -1,3 +1,4 @@
+import { durationWorkDays } from "./dates";
 import { hasStartedStatus, isCanceledStatus, isCompletedStatus } from "./status";
 import type { TaskRecord } from "./types";
 
@@ -66,6 +67,26 @@ export function flatten(nodes: TaskNode[], collapsed: Set<string>): TaskNode[] {
 export function descendantLeaves(node: TaskNode): TaskNode[] {
   if (node.children.length === 0) return [node];
   return node.children.flatMap(descendantLeaves);
+}
+
+export function workDaysSpent(node: TaskNode): number | null {
+  if (node.children.length > 0) {
+    let total = 0;
+    let seen = false;
+    for (const child of node.children) {
+      const value = workDaysSpent(child);
+      if (value == null) continue;
+      total += value;
+      seen = true;
+    }
+    return seen ? total : null;
+  }
+  return durationWorkDays(node.rollupStart, node.rollupEnd);
+}
+
+export function formatWorkDaysSpent(node: TaskNode): string {
+  const value = workDaysSpent(node);
+  return value == null ? "" : String(value);
 }
 
 function collectLeaves(nodes: TaskNode[]): TaskNode[] {

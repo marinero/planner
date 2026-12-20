@@ -26,6 +26,30 @@ export function formatDays(startDate: string | null, endDate: string | null): st
   return days == null ? "" : String(days);
 }
 
+function utcWeekday(iso: string): number {
+  const [y, m, d] = iso.split("-").map(Number);
+  return new Date(Date.UTC(y, m - 1, d)).getUTCDay();
+}
+
+export function durationWorkDays(startDate: string | null, endDate: string | null): number | null {
+  const start = startDate || endDate;
+  const end = endDate || startDate;
+  if (!start || !end) return null;
+  const from = start <= end ? start : end;
+  const to = start <= end ? end : start;
+  let count = 0;
+  for (let iso = from; iso <= to; iso = shiftDate(iso, 1)) {
+    const weekday = utcWeekday(iso);
+    if (weekday !== 0 && weekday !== 6) count += 1;
+  }
+  return count;
+}
+
+export function formatWorkDays(startDate: string | null, endDate: string | null): string {
+  const days = durationWorkDays(startDate, endDate);
+  return days == null ? "" : String(days);
+}
+
 export function formatRu(iso: string | null): string {
   if (!iso) return "";
   const [y, m, d] = iso.split("-");

@@ -1,7 +1,7 @@
 import { rejectUnlessProject } from "@/lib/access";
 import { saveColumns } from "@/lib/queries";
 
-const ALLOWED = new Set(["name", "start", "end", "days", "status", "priority", "urgent", "important", "tags", "assignees", "estimate"]);
+const ALLOWED = new Set(["name", "start", "end", "days", "workdays", "wdspent", "status", "priority", "urgent", "important", "tags", "assignees", "estimate"]);
 
 export async function PUT(request: Request, context: { params: Promise<{ projectId: string }> }) {
   const { projectId } = await context.params;

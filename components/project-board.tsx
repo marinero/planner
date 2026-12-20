@@ -76,7 +76,7 @@ export function ProjectBoard({
   }, []);
 
   const catalog = useMemo(() => {
-    const keys = ["name", "start", "end", "days", "status", "priority", "urgent", "important", "tags", "assignees", "estimate"];
+    const keys = ["name", "start", "end", "days", "workdays", "wdspent", "status", "priority", "urgent", "important", "tags", "assignees", "estimate"];
     const custom = new Set<string>();
     for (const task of items) {
       for (const key of Object.keys(task.customFields)) custom.add(`cf:${key}`);

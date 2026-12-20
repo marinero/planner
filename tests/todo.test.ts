@@ -110,6 +110,17 @@ describe("todo aggregation", () => {
     expect(todoCellText(item({ id: "2", name: "Milestone", kind: "milestone", startDate: "2026-07-01", endDate: "2026-07-01" }), "days", today)).toBe("1");
     expect(todoCellText(item({ id: "3", name: "Open" }), "days", today)).toBe("");
   });
+
+  it("shows WorkDays without Saturday and Sunday", () => {
+    expect(todoCatalog([item({ id: "1", name: "A" })])).toContain("workdays");
+    expect(todoCellText(item({ id: "1", name: "Vacation", startDate: "2026-07-01", endDate: "2026-07-14" }), "workdays", today)).toBe("10");
+    expect(todoCellText(item({ id: "2", name: "Weekend", startDate: "2026-12-19", endDate: "2026-12-20" }), "workdays", today)).toBe("0");
+  });
+
+  it("shows WDSpent equal to WorkDays for a To Do leaf", () => {
+    expect(todoCatalog([item({ id: "1", name: "A" })])).toContain("wdspent");
+    expect(todoCellText(item({ id: "1", name: "Vacation", startDate: "2026-07-01", endDate: "2026-07-14" }), "wdspent", today)).toBe("10");
+  });
 });
 
 describe("todo assignee filter", () => {

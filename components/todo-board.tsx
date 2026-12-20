@@ -10,7 +10,7 @@ import { StatusDot } from "@/components/status-dot";
 import { useFittedWidths } from "@/components/use-fitted-widths";
 import { useStoredWidths } from "@/components/use-stored-widths";
 import { columnWidth } from "@/lib/column-width";
-import { formatDays, formatRu, todayIso } from "@/lib/dates";
+import { formatDays, formatRu, formatWorkDays, todayIso } from "@/lib/dates";
 import { importantLabel, urgentLabel } from "@/lib/eisenhower";
 import {
   assigneeNames,
@@ -251,6 +251,7 @@ function TodoCell({ row, column, today }: { row: TodoItem; column: string; today
   if (column === "start") return formatRu(row.startDate);
   if (column === "end") return formatRu(row.kind === "milestone" ? row.endDate || row.startDate : row.endDate);
   if (column === "days") return formatDays(row.startDate, row.kind === "milestone" ? row.endDate || row.startDate : row.endDate);
+  if (column === "workdays" || column === "wdspent") return formatWorkDays(row.startDate, row.kind === "milestone" ? row.endDate || row.startDate : row.endDate);
   if (column === "assignees") return <span className="block truncate">{assigneeNames(row).join(", ")}</span>;
   if (column === "overdue") {
     const days = overdueDays(row, today);
@@ -266,7 +267,7 @@ function TodoCell({ row, column, today }: { row: TodoItem; column: string; today
 }
 
 function centeredColumn(key: string) {
-  return key === "start" || key === "end" || key === "days" || key === "status" || key === "urgent" || key === "important" || key === "overdue";
+  return key === "start" || key === "end" || key === "days" || key === "workdays" || key === "wdspent" || key === "status" || key === "urgent" || key === "important" || key === "overdue";
 }
 
 function readColumns(key: string, catalog: string[]) {
