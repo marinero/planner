@@ -367,7 +367,7 @@ export function ProjectBoard({
 
   return (
     <div className="relative flex h-full flex-col">
-      <div className="flex items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
+      <div className="relative z-40 flex items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
         {canEdit ? <AddTaskButton onCreate={(kind) => void createItem(null, kind)} /> : null}
         {(
           [
@@ -387,7 +387,7 @@ export function ProjectBoard({
           </button>
         ))}
         {canEdit && gridView ? (
-          <div className="relative ml-auto">
+          <div className="relative z-50 ml-auto">
             <button
               type="button"
               onClick={() => setColumnsOpen((open) => !open)}

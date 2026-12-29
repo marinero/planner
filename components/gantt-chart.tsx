@@ -290,7 +290,7 @@ export function GanttChart({
   }
 
   return (
-    <div className="flex h-full flex-col">
+    <div className="isolate flex h-full flex-col">
       <div className="flex items-center gap-2 border-b border-stone-200 bg-white px-3 py-2">
         <button type="button" onClick={scrollToday} className="rounded-md border border-stone-300 px-2 py-1 text-sm hover:bg-stone-50">
           Сегодня
@@ -330,7 +330,7 @@ export function GanttChart({
           </div>
         ) : null}
       </div>
-      <div ref={scrollerRef} className="min-h-0 flex-1 overflow-auto bg-white">
+      <div ref={scrollerRef} className="relative z-0 isolate min-h-0 flex-1 overflow-auto bg-white">
         <div className="min-w-full" style={{ width: leftWidth + timelineWidth }}>
           <div className="flex" style={{ height: HEADER_H }}>
             <div className="sticky left-0 z-20 flex shrink-0 border-b border-r border-stone-200 bg-stone-100 text-xs font-medium text-stone-600" style={{ width: leftWidth }}>

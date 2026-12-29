@@ -67,7 +67,7 @@ export function ColumnMenu({
   }
 
   return (
-    <div ref={ref} className="absolute right-0 z-30 mt-1 w-56 rounded-md border border-stone-200 bg-white p-1 shadow-lg">
+    <div ref={ref} className="absolute right-0 z-50 mt-1 w-56 rounded-md border border-stone-200 bg-white p-1 shadow-lg">
       {order.map((key) => {
         const frozen = lockedSet.has(key);
         return (

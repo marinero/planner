@@ -56,7 +56,7 @@ export function TaskSheet({
   const { marker, onGripPointerDown } = useRowDrag({ enabled: canEdit, rows, tasks, selected, onSelect, onPlace });
 
   return (
-    <div className="h-full overflow-auto bg-white">
+    <div className="relative z-0 isolate h-full overflow-auto bg-white">
       <table
         className="border-collapse text-sm"
         style={{ width: columns.reduce((sum, key) => sum + widthOf(key), 0), tableLayout: "fixed" }}
