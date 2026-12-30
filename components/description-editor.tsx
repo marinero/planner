@@ -143,6 +143,7 @@ export function DescriptionEditor({ taskId, markdown, editable = true }: { taskI
   const boxRef = useRef<HTMLDivElement>(null);
   const savedRef = useRef(markdown);
   const readyRef = useRef(false);
+  const [ready, setReady] = useState(false);
   const [error, setError] = useState("");
   const timerRef = useRef<number | null>(null);
 
@@ -189,6 +190,7 @@ export function DescriptionEditor({ taskId, markdown, editable = true }: { taskI
         if (timerRef.current) window.clearTimeout(timerRef.current);
         adopt();
         readyRef.current = true;
+        setReady(true);
       }, 50);
     },
     onUpdate: ({ editor: current }) => {
@@ -268,10 +270,40 @@ export function DescriptionEditor({ taskId, markdown, editable = true }: { taskI
   }, [editor, editable]);
 
   useEffect(() => {
+    if (!editor || !ready) return;
+    if (editor.isFocused) return;
+    const current = editor.getMarkdown();
+    if (markdown === current) {
+      savedRef.current = current;
+      return;
+    }
+    editor.commands.setContent(markdown, { emitUpdate: false, contentType: "markdown" });
+    savedRef.current = editor.getMarkdown();
+  }, [editor, markdown, ready]);
+
+  useEffect(() => {
+    function flush() {
+      if (!editor || !readyRef.current) return;
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+        timerRef.current = null;
+      }
+      const next = editor.getMarkdown();
+      if (next === savedRef.current) return;
+      savedRef.current = next;
+      void fetch(`/api/tasks/${taskId}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ markdownDescription: next }),
+        keepalive: true,
+      });
+    }
+    window.addEventListener("pagehide", flush);
     return () => {
-      if (timerRef.current) window.clearTimeout(timerRef.current);
+      window.removeEventListener("pagehide", flush);
+      flush();
     };
-  }, []);
+  }, [editor, taskId]);
 
   const pageItems = pageMenu ? filterItems(pageMenu.query) : [];
 

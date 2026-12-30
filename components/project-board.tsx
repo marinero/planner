@@ -1,5 +1,6 @@
 "use client";
 
+import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { AddTaskButton } from "@/components/add-task-control";
 import { ColumnMenu } from "@/components/column-menu";
@@ -46,6 +47,7 @@ export function ProjectBoard({
   const [storedNameWidth, setStoredNameWidth] = useStoredNumber(`planner-name-width:${storageUser || "local"}:${projectId}`, NAME_WIDTH_DEFAULT);
   const nameWidth = clampNameWidth(storedNameWidth);
   const [widths, setColumnWidth] = useStoredWidths(`planner-column-widths:${storageUser || "local"}:${projectId}`, nameWidth);
+  const router = useRouter();
   const [items, setItems] = useState(tasks);
   const [columns, setColumns] = useState(initialColumns);
   const fitted = useFittedWidths(
@@ -59,17 +61,47 @@ export function ProjectBoard({
   const anchor = useRef<string | null>(null);
   const [error, setError] = useState("");
   const appliedStructure = useRef<string | null>(null);
+  const propsStructure = useRef(structureStamp(tasks));
+  const liveLoaded = useRef(false);
   const itemsRef = useRef(items);
   const scheduleSeq = useRef(0);
   const scheduleChain = useRef(Promise.resolve());
+  const loadSeq = useRef(0);
   itemsRef.current = items;
 
   useEffect(() => {
     const next = structureStamp(tasks);
     if (appliedStructure.current === next) return;
+    if (liveLoaded.current && next === propsStructure.current) return;
+    propsStructure.current = next;
     appliedStructure.current = next;
     setItems(tasks);
   }, [tasks]);
+
+  useEffect(() => {
+    let cancel = false;
+    async function loadTasks() {
+      const seq = ++loadSeq.current;
+      const response = await fetch(`/api/projects/${projectId}/tasks?full=1`, { cache: "no-store" });
+      if (!response.ok) return;
+      const next = (await response.json()) as TaskRecord[];
+      if (cancel || seq !== loadSeq.current || !Array.isArray(next)) return;
+      liveLoaded.current = true;
+      appliedStructure.current = structureStamp(next);
+      setItems(next);
+    }
+    void loadTasks();
+    function onShow() {
+      void loadTasks();
+    }
+    window.addEventListener("pageshow", onShow);
+    window.addEventListener("popstate", onShow);
+    return () => {
+      cancel = true;
+      window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("popstate", onShow);
+    };
+  }, [projectId, tasks]);
 
   useEffect(() => {
     function onKey(event: KeyboardEvent) {
@@ -150,7 +182,9 @@ export function ProjectBoard({
       return;
     }
     const created = (await response.json()) as TaskRecord;
+    loadSeq.current += 1;
     setItems((current) => [...current, created]);
+    appliedStructure.current = structureStamp([...itemsRef.current, created]);
     if (parentId) {
       setCollapsed((current) => {
         const next = new Set(current);
@@ -159,6 +193,7 @@ export function ProjectBoard({
       });
     }
     setError("");
+    router.refresh();
   }
 
   async function onFlags(id: string, patch: { urgent?: boolean | null; important?: boolean | null }) {

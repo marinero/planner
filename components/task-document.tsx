@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { DateCell } from "@/components/date-cell";
 import { FlagChoice } from "@/components/flag-picker";
 import { DescriptionEditor } from "@/components/description-editor";
@@ -42,7 +42,59 @@ export function TaskDocument({
   const [urgent, setUrgent] = useState(task.urgent);
   const [important, setImportant] = useState(task.important);
   const [kind, setKind] = useState(task.kind);
+  const [markdown, setMarkdown] = useState(task.markdownDescription);
   const skipNameBlur = useRef(false);
+  const liveLoaded = useRef(false);
+
+  useEffect(() => {
+    liveLoaded.current = false;
+  }, [task.id]);
+
+  useEffect(() => {
+    if (liveLoaded.current) return;
+    setName(task.name);
+    setNameDraft(task.name);
+    setStatus(task.status);
+    setStatusColor(task.statusColor);
+    setStartDate(task.startDate);
+    setEndDate(task.endDate);
+    setUrgent(task.urgent);
+    setImportant(task.important);
+    setKind(task.kind);
+    setMarkdown(task.markdownDescription);
+  }, [task]);
+
+  useEffect(() => {
+    let cancel = false;
+    async function loadTask() {
+      const response = await fetch(`/api/tasks/${task.id}`, { cache: "no-store" });
+      if (!response.ok) return;
+      const fresh = (await response.json()) as TaskRecord;
+      if (cancel || !fresh?.id) return;
+      liveLoaded.current = true;
+      setName(fresh.name);
+      setNameDraft(fresh.name);
+      setStatus(fresh.status);
+      setStatusColor(fresh.statusColor);
+      setStartDate(fresh.startDate);
+      setEndDate(fresh.endDate);
+      setUrgent(fresh.urgent);
+      setImportant(fresh.important);
+      setKind(fresh.kind);
+      setMarkdown(fresh.markdownDescription);
+    }
+    void loadTask();
+    function onShow() {
+      void loadTask();
+    }
+    window.addEventListener("pageshow", onShow);
+    window.addEventListener("popstate", onShow);
+    return () => {
+      cancel = true;
+      window.removeEventListener("pageshow", onShow);
+      window.removeEventListener("popstate", onShow);
+    };
+  }, [task.id]);
   const fields: [string, string][] = [
     ["Приоритет", task.priority ?? ""],
     ["Теги", task.tags.join(", ")],
@@ -321,7 +373,7 @@ export function TaskDocument({
             </dd>
           </div>
         </dl>
-        <DescriptionEditor key={task.id} taskId={task.id} markdown={task.markdownDescription} editable={canEdit} />
+        <DescriptionEditor key={task.id} taskId={task.id} markdown={markdown} editable={canEdit} />
         {task.checklists.length > 0 ? (
           <section className="mt-8 space-y-4">
             {task.checklists.map((list) => (

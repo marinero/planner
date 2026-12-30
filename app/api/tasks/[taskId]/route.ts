@@ -1,8 +1,27 @@
+import { revalidatePath } from "next/cache";
 import { rejectUnlessTask } from "@/lib/access";
-import { saveDescription, setTaskKind, updateTask } from "@/lib/queries";
+import { getTask, saveDescription, setTaskKind, updateTask } from "@/lib/queries";
 import { PLAN_STATUSES } from "@/lib/status";
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+export const dynamic = "force-dynamic";
+
+function refreshTaskViews(taskId: string, projectId: string) {
+  revalidatePath(`/tasks/${taskId}`);
+  revalidatePath(`/projects/${projectId}`);
+}
+
+export async function GET(_request: Request, context: { params: Promise<{ taskId: string }> }) {
+  const { taskId } = await context.params;
+  if (!UUID.test(taskId)) return Response.json({ error: "Задача" }, { status: 400 });
+  const denied = await rejectUnlessTask(taskId, "view");
+  if (denied) return denied;
+  const task = await getTask(taskId);
+  if (!task) return Response.json({ error: "Задача" }, { status: 404 });
+  return Response.json(task, { headers: { "Cache-Control": "no-store" } });
+}
 
 export async function PATCH(request: Request, context: { params: Promise<{ taskId: string }> }) {
   const { taskId } = await context.params;
@@ -26,6 +45,8 @@ export async function PATCH(request: Request, context: { params: Promise<{ taskI
       .replace(/\s+/g, " ")
       .trim();
     await saveDescription(taskId, body.markdownDescription, text);
+    const saved = await getTask(taskId);
+    if (saved) refreshTaskViews(taskId, saved.projectId);
     return Response.json({ ok: true });
   }
 
@@ -58,7 +79,11 @@ export async function PATCH(request: Request, context: { params: Promise<{ taskI
   if (body.kind === "task" || body.kind === "milestone") {
     const saved = await setTaskKind(taskId, body.kind);
     if (!saved) return Response.json({ error: "Задача" }, { status: 404 });
-    if (Object.keys(body).every((key) => key === "kind")) return Response.json({ ok: true });
+    if (Object.keys(body).every((key) => key === "kind")) {
+      const task = await getTask(taskId);
+      if (task) refreshTaskViews(taskId, task.projectId);
+      return Response.json({ ok: true });
+    }
   }
   if ("urgent" in body) {
     if (body.urgent !== null && typeof body.urgent !== "boolean") return Response.json({ error: "Срочность" }, { status: 400 });
@@ -70,5 +95,7 @@ export async function PATCH(request: Request, context: { params: Promise<{ taskI
   }
   const saved = await updateTask(taskId, patch);
   if (!saved) return Response.json({ error: "Задача" }, { status: 404 });
+  const task = await getTask(taskId);
+  if (task) refreshTaskViews(taskId, task.projectId);
   return Response.json({ ok: true });
 }
